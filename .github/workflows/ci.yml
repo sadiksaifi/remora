@@ -89,7 +89,7 @@ jobs:
       - id: mise
         uses: jdx/mise-action@v5
         with:
-          install_args: cmake xcodegen
+          install_args: cmake xcodegen uv
       # The engine script rebuilds any stage whose recipe or toolchain changed, so an older cache is a safe start.
       - id: engine
         uses: actions/cache/restore@v6
