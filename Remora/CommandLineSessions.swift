@@ -315,7 +315,7 @@ extension CommandLineController {
             throw ControlFailure(.connectionNotFound, "No connection has this ID.")
         }
         let reused: Bool
-        let acted: Bool
+        var acted: Bool
         let session: SessionViewController
         if let challenge = try request.string("challenge") {
             for flag in ["background", "no_wait"] where try request.flag(flag) {
@@ -324,7 +324,8 @@ extension CommandLineController {
             guard request.arguments["resolution"] == nil else { throw ControlFailure(.invalidArgs, "--resolution does not apply when answering a challenge.") }
             session = try resolveSession(request)
             try answer(session, challenge: challenge, request)
-            reused = true
+            // The answer continues an attempt, so it reports whether a `session start` opened that attempt, as the first call did.
+            reused = !session.attemptStartedByCommandLine
             acted = true
         } else {
             for flag in ["trust_certificate", "username", "domain", "password", "remember"] where request.arguments[flag] != nil {
@@ -342,20 +343,37 @@ extension CommandLineController {
             if let existing = sessions.session(for: connection.id), !existing.state.isLive { try existing.checkUserHold() }
             reused = !(try sessions.open(connection, select: !background, commandLine: true, resolution: resolution))
             session = sessions.session(for: connection.id)!
+            if !reused { session.attemptStartedByCommandLine = true }
             acted = !reused
             if !background { show() }
             if try request.flag("no_wait") { return .object(["session": sessionInfo(session), "reused": .bool(reused)]) }
         }
-        do {
-            session.addFrameDemand()
-            defer { session.removeFrameDemand() }
-            try await waitForDesktop(session, id: session.attemptID, until: deadline)
-            return .object(["session": sessionInfo(session), "reused": .bool(reused)])
-        } catch let failure as ControlFailure {
-            // A failure after an answer or a new attempt, such as the next challenge, follows a change the server already saw.
-            throw (acted ? failure.with(.deliveredUnverified) : failure).adding([
-                "connection_id": .string(session.connection.id.uuidString), "reused": .bool(reused),
-            ])
+        var retried = false
+        while true {
+            let id = session.attemptID
+            do {
+                session.addFrameDemand()
+                defer { session.removeFrameDemand() }
+                try await waitForDesktop(session, id: id, until: deadline)
+                return .object(["session": sessionInfo(session), "reused": .bool(reused)])
+            } catch let failure as ControlFailure {
+                // A rejected password ends the attempt, and a VNC server closes the connection after one. A new attempt holds the
+                // rejected password back, so the server asks again and the caller gets a challenge with reason "rejected".
+                if !retried, failure.kind == "connection_failed", case .disconnected(.authenticationFailed?) = session.state,
+                    session.attemptID == id, sessions.session(for: session.connection.id) === session, (try? session.checkUserHold()) != nil
+                {
+                    retried = true
+                    acted = true
+                    let startedByCommandLine = session.attemptStartedByCommandLine
+                    session.reconnect()
+                    session.attemptStartedByCommandLine = startedByCommandLine
+                    continue
+                }
+                // A failure after an answer or a new attempt, such as the next challenge, follows a change the server already saw.
+                throw (acted ? failure.with(.deliveredUnverified) : failure).adding([
+                    "connection_id": .string(session.connection.id.uuidString), "reused": .bool(reused),
+                ])
+            }
         }
     }
 
@@ -510,6 +528,18 @@ extension CommandLineController {
         }
         let id = session.attemptID
         let before = session.desktopSize
+        let reports = session.desktopSizeReports
+        let requested = DesktopSize(width: width, height: height)
+        func mismatch(_ current: DesktopSize) -> ControlFailure {
+            ControlFailure(
+                .actionFailed, kind: "resize_mismatch",
+                current == before
+                    ? "The server kept the desktop at \(current.width)x\(current.height)."
+                    : "The server changed the desktop to \(current.width)x\(current.height) instead.",
+                details: .object(["desktop": size(current)]),
+                // A server that keeps the current size changed nothing.
+                disposition: current == before ? .notDelivered : .deliveredUnverified)
+        }
         // resize(_:) checks support and size before it sends anything, so its refusals change nothing.
         do { try session.resize(.fixed(width: width, height: height)) } catch let failure as ControlFailure {
             throw failure.disposition == nil ? failure.with(.notDelivered) : failure
@@ -522,20 +552,24 @@ extension CommandLineController {
         do {
             try await waitFor(session, id: id, until: deadline) {
                 try session.checkControl(control, for: .hold)
-                if session.connection.kind == .vnc, session.isConnected, !session.supportsDynamicResize {
-                    throw ControlFailure(.actionNotSupported, "The VNC server refused to resize the desktop.")
+                if session.connection.kind == .vnc {
+                    // A refusal turns off resizing for the session, and the desktop keeps its size.
+                    if session.isConnected, !session.supportsDynamicResize {
+                        throw ControlFailure(.actionNotSupported, "The VNC server refused to resize the desktop.", disposition: .notDelivered)
+                    }
+                    // The first size a VNC server reports after the request is its decision. A TigerVNC scraping server
+                    // that lacks the mode reports the nearest one it has, without answering the request itself. That size
+                    // can be the current one, so no frame would ever settle the wait.
+                    if session.desktopSizeReports > reports, let reported = session.reportedDesktopSize, reported != requested {
+                        throw mismatch(reported)
+                    }
                 }
                 guard session.hasFreshFrame, let current = session.desktopSize, current != before else { return false }
-                // Some servers, such as a TigerVNC scraping server, switch to the nearest mode they have.
-                guard current == .init(width: width, height: height) else {
-                    throw ControlFailure(
-                        .actionFailed, kind: "resize_mismatch", "The server changed the desktop to \(current.width)x\(current.height) instead.",
-                        details: .object(["desktop": size(current)]))
-                }
+                guard current == requested else { throw mismatch(current) }
                 return true
             }
         } catch let failure as ControlFailure {
-            throw failure.with(.deliveredUnverified)
+            throw failure.disposition == nil ? failure.with(.deliveredUnverified) : failure
         }
         return .object(["connection_id": .string(session.connection.id.uuidString), "desktop": size(.init(width: width, height: height))])
     }

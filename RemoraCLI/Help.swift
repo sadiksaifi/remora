@@ -191,9 +191,11 @@ enum Help {
 
         When the server presents a certificate or asks for credentials, `session start`
         fails with a challenge, and `session status` shows it. Ask the user before you
-        trust a certificate or send a password.
+        trust a certificate or send a password. A wrong password fails with a new challenge
+        whose reason is "rejected".
 
-        End a session only when your `session start` returned "reused": false.
+        End a session only when your `session start` returned "reused": false. An answer to
+        a challenge reports the same "reused" as the start that led to the challenge.
         """,
         "control": """
         Start, wait for, and stop control of a session.
@@ -366,7 +368,8 @@ enum Help {
 
         RDP sessions show one display. Focus works on VNC servers that offer several.
         Resizing works only when the remote server allows it. Apple Screen Sharing and
-        many VNC servers refuse.
+        many VNC servers refuse. A server that keeps or picks another size fails with
+        kind "resize_mismatch" and that size in details.desktop.
         """,
         "recording": """
         Start, stop, and check a screen recording of a session.
