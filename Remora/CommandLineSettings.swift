@@ -3,37 +3,35 @@ import RemoraControl
 import RemoraCore
 
 func configurationFailure(_ issue: ConfigurationFailure) -> ControlFailure {
-    ControlFailure(.storeFailed, issue.localizedDescription, hint: issue.recoverySuggestion)
+    ControlFailure(.actionFailed, kind: "store_failed", issue.localizedDescription, suggestion: issue.recoverySuggestion)
 }
 
 extension CommandLineController {
     func handleSettings(_ request: ControlRequest) throws -> ControlValue {
-        switch request.command {
-        case "settings.get", "settings.set", "settings.reset":
-            try request.validateArguments(request.command == "settings.set" ? ["key", "value"] : ["key"])
-            let key = try request.string("key", required: request.command == "settings.set")
-            let keys = try key.map { [try SettingKey($0)] } ?? SettingKey.allCases
-            do {
-                if request.command == "settings.set" {
-                    try AppSettings.set(keys[0], value: request.string("value", required: true)!)
-                } else if request.command == "settings.reset" {
-                    try AppSettings.update { preferences in
-                        for key in keys { key.reset(in: &preferences) }
-                    }
-                } else {
-                    try AppSettings.reload(allowLastGood: true)
-                }
-            } catch let error as ConfigurationFailure {
-                throw configurationFailure(error)
-            }
-            return .object(Dictionary(uniqueKeysWithValues: keys.map { ($0.rawValue, AppSettings.value($0)) }))
-        case "settings.permission":
-            try request.validateArguments(["open"])
-            let open = try request.flag("open")
-            if open { SystemShortcutCapture.openAccessibilitySettings() }
-            return .object(["accessibility": .string(SystemShortcutCapture.isTrusted ? "allowed" : "notAllowed"), "opened": .bool(open)])
-        default: throw ControlFailure(.unknownCommand, "Unknown settings command.")
+        guard ["settings.get", "settings.set", "settings.reset"].contains(request.command) else {
+            throw ControlFailure(.invalidArgs, kind: "unknown_command", "Unknown command '\(request.command)'.")
         }
+        try request.validateArguments(request.command == "settings.set" ? ["key", "value"] : ["key"])
+        let key = try request.string("key", required: request.command == "settings.set")
+        let keys = try key.map { [try SettingKey($0)] } ?? SettingKey.allCases
+        do {
+            if request.command == "settings.set" {
+                try AppSettings.set(keys[0], value: request.string("value", required: true)!)
+            } else if request.command == "settings.reset" {
+                try AppSettings.update { preferences in
+                    for key in keys { key.reset(in: &preferences) }
+                }
+            } else {
+                try AppSettings.reload(allowLastGood: true)
+            }
+        } catch let error as ConfigurationFailure {
+            throw configurationFailure(error)
+        }
+        return .object([
+            "settings": .array(
+                keys.map { .object(["key": .string($0.rawValue), "value": AppSettings.value($0), "values": .string($0.valueHelp)]) }),
+            "accessibility": .string(SystemShortcutCapture.isTrusted ? "granted" : "not_granted"),
+        ])
     }
 }
 
@@ -41,8 +39,8 @@ extension SettingKey {
     init(_ name: String) throws {
         guard let key = Self(rawValue: name) else {
             throw ControlFailure(
-                .invalidArgument, "Unknown setting '\(name)'.",
-                hint: "Use \(Self.allCases.map(\.rawValue).joined(separator: ", ")).")
+                .invalidArgs, kind: "unknown_setting", "Unknown setting '\(name)'.",
+                suggestion: "Use \(Self.allCases.map(\.rawValue).joined(separator: ", ")).")
         }
         self = key
     }
@@ -71,19 +69,16 @@ extension AppSettings {
     }
 
     static func set(_ key: SettingKey, value: String) throws {
+        let invalid = ControlFailure(.invalidArgs, kind: "invalid_value", "\(key.rawValue) takes a \(key.valueHelp).")
         switch key {
         case .saveLocation:
-            guard RemoraPreferences.isValidSaveLocation(value) else {
-                throw ControlFailure(.invalidArgument, "saveLocation must be an absolute folder path, or empty for the macOS screenshot location.")
-            }
+            guard RemoraPreferences.isValidSaveLocation(value) else { throw invalid }
             try update { $0.saveLocation = value }
         case .keyPressSize:
-            guard let size = Double(value), KeyPressPill.sizes.contains(size) else {
-                throw ControlFailure(.invalidArgument, "keyPressSize must be a number from 0.75 to 2, where 1 is the standard size.")
-            }
+            guard let size = Double(value), KeyPressPill.sizes.contains(size) else { throw invalid }
             try update { $0.keyPressSize = size }
         default:
-            guard value == "true" || value == "false" else { throw ControlFailure(.invalidArgument, "\(key.rawValue) must be true or false.") }
+            guard value == "true" || value == "false" else { throw invalid }
             let enabled = value == "true"
             try update {
                 switch key {

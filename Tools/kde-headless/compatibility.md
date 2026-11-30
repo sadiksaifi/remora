@@ -49,10 +49,11 @@ fresh remote screenshot after each action.
 3. Scroll the target by half a notch on both axes, then reverse both. Verify the
    received angle deltas and balanced totals. Scroll the lower text area in both
    directions on each axis and verify its contents and scrollbars move.
-4. Offer known text using `remora clipboard set`, paste into the text field with
-   Ctrl+V, and verify it. Press the fixture's Copy button and compare
-   `remora clipboard get` with the exact Unicode sample. Repeat with empty text,
-   multiline text, a replacement value, and after reconnect. These CLI operations
+4. Offer known text using `remora clipboard set <control-id>`, paste into the
+   text field with Ctrl+V, and verify it. Press the fixture's Copy button and
+   compare `remora clipboard get <connection-id>` with the exact Unicode sample.
+   Repeat with `remora clipboard clear <control-id>`, multiline text, a
+   replacement value, and after reconnect. These CLI operations
    test RDP clipboard transport without reading the Mac clipboard. Human
    copy-paste and macOS pasteboard permissions require a separate check.
 5. Disconnect and reconnect. Repeat text, pointer, scroll, and clipboard checks.

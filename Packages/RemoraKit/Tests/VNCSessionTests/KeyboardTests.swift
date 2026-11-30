@@ -93,3 +93,35 @@ private final class PointerFeedback: @unchecked Sendable {
     }
     var values: [String] { lock.withLock { events } }
 }
+
+/// Key press feedback feeds the Show Key Presses overlay and recordings, so secret text must never reach it.
+@Test @MainActor func secretTextIsTypedWithoutKeyPressFeedback() async throws {
+    let peer = try SessionPeer()
+    defer { peer.stop() }
+    let pins = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: pins) }
+    let feedback = TextFeedback()
+    let session = VNCSession(
+        configuration: .init(host: "127.0.0.1", port: peer.port, username: "", desktopSize: .init(width: 16, height: 16)), frameSink: MarkerFrames(),
+        inputFeedback: { _, event in feedback.receive(event) }, certificateStoreURL: pins)
+    defer { session.disconnect() }
+    session.connect()
+    _ = try await peer.wait("request")
+    let request = try #require(session.beginAgentInput())
+    let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+    try await request.send(.unicode("s", secret: true), deadline: deadline)
+    try await request.send(.unicode("p"), deadline: deadline)
+    #expect(await request.finish())
+    _ = try await peer.wait("key", count: 4)
+    #expect(feedback.values == ["p"])
+}
+
+private final class TextFeedback: @unchecked Sendable {
+    private let lock = NSLock()
+    private var texts: [String] = []
+    func receive(_ event: SessionInputFeedback) {
+        guard case .text(let text) = event else { return }
+        lock.withLock { texts.append(text) }
+    }
+    var values: [String] { lock.withLock { texts } }
+}

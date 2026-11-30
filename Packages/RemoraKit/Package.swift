@@ -56,7 +56,7 @@ let package = Package(
         .testTarget(name: "RDPSessionTests", dependencies: ["RDPSession", "RemoraCore", "CFreeRDPBridge", "CFreeRDPTestServer"]),
         .testTarget(
             name: "RemoraCoreTests",
-            dependencies: ["RemoraCore", "CFreeRDPBridge", "CVNCBridge", "CFreeRDPReference", "CFreeRDPGraphics"],
+            dependencies: ["RemoraCore", "RemoraControl", "CFreeRDPBridge", "CVNCBridge", "CFreeRDPReference", "CFreeRDPGraphics"],
             resources: [.copy("CursorReference")]),
     ],
     swiftLanguageModes: [.v6]

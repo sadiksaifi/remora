@@ -34,7 +34,7 @@ final class RDPAgentInputRequest: AgentInputRequest {
             wire.kind = RMRDP_AGENT_WHEEL
             wire.vertical = wheel.vertical
             wire.horizontal = wheel.horizontal
-        case .unicode(let scalar):
+        case .unicode(let scalar, _):
             wire.kind = RMRDP_AGENT_UNICODE
             let units = Array(String(scalar).utf16)
             wire.units = UInt8(units.count)
@@ -52,7 +52,7 @@ final class RDPAgentInputRequest: AgentInputRequest {
                 switch event {
                 case .key(let key, let down): feedback = .key(scancode: key.scancode, down: down)
                 case .pointer(let point, let buttons): feedback = .pointer(point, buttons)
-                case .unicode(let scalar): feedback = .text(String(scalar))
+                case .unicode(let scalar, let secret): feedback = secret ? nil : .text(String(scalar))
                 case .pause: feedback = .key(scancode: 0x146, down: true)
                 case .wheel: feedback = nil
                 }

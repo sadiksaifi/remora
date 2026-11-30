@@ -12,7 +12,8 @@ public enum AgentInputEvent: Sendable {
     case key(PhysicalKey, down: Bool)
     case pointer(RemotePoint, PointerButtons)
     case wheel(WheelInput)
-    case unicode(Unicode.Scalar)
+    /// A secret character, such as from a password, is typed but never shown in key press feedback or recordings.
+    case unicode(Unicode.Scalar, secret: Bool = false)
     case pause
 }
 

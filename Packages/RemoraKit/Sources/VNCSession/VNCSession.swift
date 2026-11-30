@@ -612,7 +612,7 @@ public final class VNCSession: AgentInputSession, @unchecked Sendable {
         switch event {
         case .key(let key, let down): inputFeedback(source, .key(scancode: key.scancode, down: down))
         case .pointer(let point, let buttons): inputFeedback(source, .pointer(point, buttons))
-        case .unicode(let scalar): inputFeedback(source, .text(String(scalar)))
+        case .unicode(let scalar, let secret): if !secret { inputFeedback(source, .text(String(scalar))) }
         case .pause: inputFeedback(source, .key(scancode: 0x146, down: true))
         case .wheel: break
         }

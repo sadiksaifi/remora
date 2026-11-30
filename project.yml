@@ -72,15 +72,15 @@ targets:
       - package: Sparkle
         product: Sparkle
     postBuildScripts:
-      # A skill's name must match its folder, so Remora Dev bundles the skill as remora-dev and names its own command in it.
+      # A skill's name must match its folder, so Remora Dev bundles the skill as remora-dev and names its own command and app in it.
       - name: Bundle agent skill
         script: |
-          sed -e "s/^name: remora$/name: $REMORA_COMMAND/" -e "s/\`remora/\`$REMORA_COMMAND/g" "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"
+          sed -e "s/^name: remora$/name: $REMORA_COMMAND/" -e "s/\`remora/\`$REMORA_COMMAND/g" -e "s|/Applications/Remora.app/|/Applications/$REMORA_NAME.app/|g" "$SCRIPT_INPUT_FILE_0" > "$SCRIPT_OUTPUT_FILE_0"
         inputFiles:
           - $(SRCROOT)/skills/remora/SKILL.md
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/skills/$(REMORA_COMMAND)/SKILL.md
-      # Checks the skill, the failure hints and the command descriptions with the embedded, signed CLI, without running a command.
+      # Checks the skill, the help pages, the failure suggestions and the command descriptions against the embedded, signed CLI's parser.
       - name: Check agent help
         script: '"$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH/Helpers/remora" __check-help "$SRCROOT/skills/remora/SKILL.md"'
         inputFiles:

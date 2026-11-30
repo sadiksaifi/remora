@@ -2,81 +2,39 @@ import ArgumentParser
 import Foundation
 import RemoraControl
 
-/// A link to an app on a disk image or in App Translocation's temporary copy would soon break.
-let readOnlyDiscussion = "It refuses while \(AppIdentity.current.name) runs from a disk image or a temporary location. Move the app to Applications first."
-
-/// This copy's helper as one shell word. The command name on PATH may run another copy or another tool.
-let helperCommand = "'" + CommandLineTool().target.path.replacing("'", with: #"'\''"#) + "'"
-
-/// The states of a CLI or skill link, and the command that fixes each one, which `fix` names after the helper.
-func linkStates(fix: String) -> String {
-    let fix = "\(helperCommand) \(fix)"
-    let name = AppIdentity.current.name
-    return """
-        A link's state is one of:
-        installed: the link points to this copy of \(name).
-        notInstalled: nothing is at the path.
-        otherCopy: the link points to another copy of \(name). `\(fix)` points it at this copy.
-        broken: the link points to a copy of \(name) that was moved or deleted. `\(fix)` points it at this copy.
-        otherLink: the link points to another app or tool. `\(fix) --replace` replaces the link. Ask the user first.
-        conflict: a file or folder that isn't a link is at the path. \(name) never replaces it.
-        """
-}
-
-/// Claude Code reads only its own skills folder. The other agents read the shared Agent Skills folder.
-enum SkillAgent: String, CaseIterable, ExpressibleByArgument {
-    case agents, codex, opencode, pi, muse, antigravity, cursor, fx
-    case claudeCode = "claude-code"
-
-    var folder: AgentSkill.Folder { self == .claudeCode ? .claudeCode : .agents }
-}
-
-struct SkillCommand: ParsableCommand {
+struct SkillCommand: GroupCommand {
     static let configuration = CommandConfiguration(
-        commandName: "skill", abstract: "Link the bundled agent skill into AI agents' skills folders.",
-        subcommands: [Path.self, Get.self, Install.self, Uninstall.self])
+        commandName: "skill", abstract: "Install and uninstall the Remora skill.", subcommands: [Install.self, Uninstall.self])
 
-    static var skill: AgentSkill { AgentSkill() }
+    /// Claude Code reads only its own skills folder. Every other agent reads the shared Agent Skills folder.
+    enum Agent: String, ExpressibleByArgument {
+        case agents
+        case claudeCode = "claude-code"
 
-    struct Path: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Print the bundled skill folder.")
-        @OptionGroup var options: CommonOptions
-        func run() {
-            if options.json { Output.write(.success(.object(["path": .string(skill.folder.path)]))) } else { print(skill.folder.path) }
-        }
+        var folder: AgentSkill.Folder { self == .claudeCode ? .claudeCode : .agents }
     }
 
-    struct Get: ParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Report the \(AppIdentity.current.commandName) skill links in ~/.agents/skills and ~/.claude/skills without changing them.",
-            discussion: linkStates(fix: "skill install"))
+    struct Install: ParsableCommand, WireCommand {
+        static let configuration = CommandConfiguration(abstract: "Link the skill into agents' skills folders.")
+        static let wireName = "skill.install"
         @OptionGroup var targets: Targets
-        func run() throws { try targets.apply(nil) }
+        @Flag var replace = false
+        func run() throws { try targets.apply(.install(replace: replace), command: Self.displayName) }
     }
 
-    struct Install: ParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Link the skill as \(AppIdentity.current.commandName) in ~/.agents/skills and ~/.claude/skills, or point those links at this copy.",
-            discussion: linkStates(fix: "skill install") + "\n\n" + readOnlyDiscussion)
+    struct Uninstall: ParsableCommand, WireCommand {
+        static let configuration = CommandConfiguration(abstract: "Remove the links to this app's skill.")
+        static let wireName = "skill.uninstall"
         @OptionGroup var targets: Targets
-        @Flag(help: "Also replace a link to another app's or tool's skill. A file or folder that isn't a link is never replaced.") var replace = false
-        func run() throws { try targets.apply(.install(replace: replace)) }
-    }
-
-    struct Uninstall: ParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Remove the \(AppIdentity.current.commandName) links that point to a copy of this app's skill. Other links stay.")
-        @OptionGroup var targets: Targets
-        func run() throws { try targets.apply(.uninstall) }
+        func run() throws { try targets.apply(.uninstall, command: Self.displayName) }
     }
 
     struct Targets: ParsableArguments {
-        @OptionGroup var options: CommonOptions
-        @Option(help: "Use only this agent's skills folder.") var agent: SkillAgent?
-        @Option(help: "Use this skills folder instead.") var dir: String?
+        @Option var agent: Agent?
+        @Option var dir: String?
 
         func validate() throws {
-            if agent != nil, dir != nil { throw ValidationError("Choose --agent or --dir.") }
+            if agent != nil, dir != nil { throw ValidationError("Choose --agent or --dir, not both.") }
         }
 
         enum Change {
@@ -84,42 +42,58 @@ struct SkillCommand: ParsableCommand {
             case uninstall
         }
 
-        /// Reports each link after `change`, if any. Replaces another app's or tool's link only with `replace`, and never removes one.
-        func apply(_ change: Change?) throws {
-            let links: [(name: String, link: CommandLineTool)]
+        /// Changes each link and reports its state. Another app's link is replaced only with `replace`, and a file or folder that isn't
+        /// a link is never touched.
+        func apply(_ change: Change, command: String) throws {
+            let links: [(folder: String, link: CommandLineTool)]
             if let dir {
-                links = [("Folder", skill.link(in: URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)))]
+                links = [("dir", AgentSkill().link(in: URL(fileURLWithPath: (dir as NSString).expandingTildeInPath)))]
             } else {
-                links = (agent.map { [$0.folder] } ?? AgentSkill.Folder.allCases).map { ($0.name, skill.link(in: $0)) }
+                links = (agent.map { [$0.folder] } ?? AgentSkill.Folder.allCases).map {
+                    ($0 == .claudeCode ? Agent.claudeCode.rawValue : Agent.agents.rawValue, AgentSkill().link(in: $0))
+                }
             }
-            var results: [ControlValue] = []
-            for (name, link) in links {
+            func report() -> ControlValue {
+                .array(
+                    links.map {
+                        .object(["folder": .string($0.folder), "path": .string($0.link.link.path), "state": .string(Self.state($0.link.state))])
+                    })
+            }
+            for (_, link) in links {
                 do {
                     switch (change, link.state) {
-                    case (nil, _), (_, .conflict), (.install(replace: false), .otherLink), (.uninstall, .otherLink), (.uninstall, .notInstalled): break
+                    case (_, .conflict), (.install(replace: false), .otherLink), (.uninstall, .otherLink), (.uninstall, .notInstalled): break
                     case (.install(let replace), _): try link.install(replacingOtherLink: replace)
                     case (.uninstall, _): try link.uninstall()
                     }
                 } catch {
-                    throw ControlFailure(.ioFailed, error.localizedDescription, hint: (error as? CommandLineTool.Failure)?.recoverySuggestion)
+                    throw ControlFailure(
+                        .actionFailed, kind: "link_failed", error.localizedDescription,
+                        suggestion: (error as? CommandLineTool.Failure)?.recoverySuggestion, details: .object(["links": report()]),
+                        disposition: .deliveryUncertain)
                 }
-                results.append(.object(["agent": .string(name), "path": .string(link.link.path), "state": .string(link.state.rawValue)]))
-                if !options.json { print("\(name) (\(link.displayPath)): \(link.state.summary)") }
             }
             if case .install = change {
-                let inUse = links.filter { [.otherLink, .conflict].contains($0.link.state) }
-                guard inUse.isEmpty else {
-                    let replaceable = inUse.contains { $0.link.state == .otherLink }
+                let blocked = links.filter { [.otherLink, .conflict].contains($0.link.state) }
+                if !blocked.isEmpty {
                     throw ControlFailure(
-                        .destinationExists,
-                        "Another skill is in use at \(inUse.map(\.link.displayPath).joined(separator: ", ")). \(AppIdentity.current.name) left it unchanged.",
-                        hint: replaceable
-                            ? "If the user agrees, run the same command with --replace to replace the links. A folder that isn't a link stays: move or rename it, or pass --dir with another skills folder."
-                            : "Move or rename the other skill, or pass --dir with another skills folder.",
-                        details: .array(results))
+                        .actionFailed, kind: blocked.contains { $0.link.state == .otherLink } ? "other_link" : "conflict",
+                        "Another skill is at \(blocked.map(\.link.displayPath).joined(separator: ", ")). \(AppIdentity.current.name) left it unchanged.",
+                        details: .object(["links": report()]), disposition: .notDelivered)
                 }
             }
-            if options.json { Output.write(.success(.array(results))) }
+            Envelope.succeed(command, .object(["links": report()]), disposition: .deliveredVerified)
+        }
+
+        private static func state(_ state: CommandLineTool.State) -> String {
+            switch state {
+            case .notInstalled: "not_installed"
+            case .installed: "installed"
+            case .otherCopy: "other_copy"
+            case .broken: "broken"
+            case .otherLink: "other_link"
+            case .conflict: "conflict"
+            }
         }
     }
 }

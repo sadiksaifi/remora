@@ -403,12 +403,13 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
             if let current = connectionStore.connections.first(where: { $0.id == connection.id }) {
                 let replacingPassword = password != originalPassword
                 if replacingPassword, !(lastSavedEditorAccount ?? original).hasSameAccount(as: current) {
-                    throw ControlFailure(.storeFailed, "The saved account changed while this editor was open. Reopen it before changing its password.")
+                    throw ControlFailure(
+                        .actionFailed, kind: "store_failed", "The saved account changed while this editor was open. Reopen it before changing its password.")
                 }
                 connection = try ConnectionPatch(from: original, to: draft).applying(to: current)
                 try connectionStore.update(connection, replacingPassword: replacingPassword)
             } else {
-                guard isNew else { throw ControlFailure(.connectionDeleted, "The saved connection was deleted.") }
+                guard isNew else { throw ControlFailure(.connectionNotFound, "The saved connection was deleted.") }
                 try connectionStore.add(connection)
             }
             lastSavedEditorAccount = connection
@@ -431,7 +432,9 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
             let current = Dictionary(uniqueKeysWithValues: connectionStore.connections.map { ($0.id, $0) })
             let remaining = confirmed.filter { current[$0.id] != nil }
             guard remaining.allSatisfy({ profile in current[profile.id].map { profile.hasSameAccount(as: $0) } == true }) else {
-                throw ControlFailure(.storeFailed, "A saved account changed while the confirmation was open. Review the current connections before deleting.")
+                throw ControlFailure(
+                    .actionFailed, kind: "store_failed",
+                    "A saved account changed while the confirmation was open. Review the current connections before deleting.")
             }
             let ids = Set(remaining.map(\.id))
             try connectionStore.delete(ids: ids)

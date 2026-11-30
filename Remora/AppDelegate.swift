@@ -15,7 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var commandLineController: CommandLineController?
     private var configurationErrors: [String: String] = [:]
     private var terminationPending = false
-    private var commandLineQuit = false
     /// The command line launches Remora this way: no window and no Dock icon, only the menu bar icon.
     private static let launchedInBackground = CommandLine.arguments.contains("--cli-background")
     #if DEBUG
@@ -79,17 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let controller = CommandLineController(
                     mainWindow: mainWindowController, sessions: sessionTabs,
                     connectionStore: connectionStore, credentialStore: credentialStore,
-                    show: { [weak self] page in
-                        switch page {
-                        case "settings": self?.showSettings(nil)
-                        case "connections": self?.showConnections(nil)
-                        default: self?.showMainWindow()
-                        }
-                    },
-                    quit: { [weak self] in
-                        self?.commandLineQuit = true
-                        NSApplication.shared.terminate(nil)
-                    })
+                    show: { [weak self] in self?.showMainWindow() })
                 commandLineController = controller
                 Task {
                     do { try await controller.start() } catch {
@@ -139,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let sessionTabs else { return .terminateNow }
         guard !terminationPending else { return .terminateLater }
-        guard commandLineQuit || confirmQuit() else { return .terminateCancel }
+        guard confirmQuit() else { return .terminateCancel }
         terminationPending = true
         Task { @MainActor in
             await sessionTabs.prepareToQuit()

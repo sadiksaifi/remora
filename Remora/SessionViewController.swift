@@ -23,9 +23,7 @@ final class SessionViewController: NSViewController {
     private let onAttentionChange: (Bool) -> Void
     private let onKeyboardCaptureChange: (Bool) -> Void
     private let onClose: () -> Void
-    private let onPromptResolved: (UUID) -> Void
     private let onRememberCredentials: (Connection, SessionCredentials) throws -> Void
-    var onControlEvent: ((String, ControlValue?) -> Void)?
     /// Receives the shown display's name, or nil while the remote reports at most one display.
     var onDisplayChange: ((String?) -> Void)?
     var inputGeometryRevision = 0
@@ -39,15 +37,14 @@ final class SessionViewController: NSViewController {
             frameBaseline = renderer?.desktop.revision ?? 0
             retiredFrameRevision = 0
             desktopSeen = false
-            onControlEvent?("session.replaced", .object(["previousSession": .string(oldValue.uuidString), "session": .string(attemptID.uuidString)]))
         }
     }
     /// A `connect` has waited out the black frames a server draws while it attaches this attempt.
     var desktopSeen = false
-    /// "you", or the label of the command-line program that opened the tab.
-    private(set) var startedBy = "you"
-    /// The command-line program that last took control, for the capsule, tab and menus.
-    private(set) var agentName = "remora CLI"
+    /// "you", or the command line that opened the tab.
+    var startedBy: String { commandLine ? "\(AppIdentity.current.commandName) CLI" : "you" }
+    /// The client that holds or last held control, for the capsule, tab and menus.
+    private(set) var agentName = "\(AppIdentity.current.commandName) CLI"
     private(set) var attemptResolution: ConnectionResolution?
     private var commandLine = false
     /// Follows human control ownership, independently of who opened the tab.
@@ -63,11 +60,13 @@ final class SessionViewController: NSViewController {
             && view.window?.isVisible == true && view.window?.isMiniaturized == false && view.window?.firstResponder === desktopView
     }
 
-    func offerClipboardText(_ text: String, agent: String?) throws {
-        guard state == .connected, let session else { throw ControlFailure(.notConnected, "The session is not connected.") }
-        guard !text.utf8.contains(0) else { throw ControlFailure(.invalidArgument, "Clipboard text cannot contain NUL bytes.") }
-        guard session.supportsClipboardSynchronization else { throw ControlFailure(.unsupported, "This session does not exchange clipboard text.") }
-        try attachAgentControl(agent: agent)
+    /// The caller checks control first.
+    func offerClipboardText(_ text: String) throws {
+        guard state == .connected, let session else { throw ControlFailure(.sessionNotReady, kind: "not_connected", "The session is not connected.") }
+        guard !text.utf8.contains(0) else { throw ControlFailure(.invalidArgs, "Clipboard text cannot contain NUL bytes.") }
+        guard session.supportsClipboardSynchronization else {
+            throw ControlFailure(.actionNotSupported, "This session does not exchange clipboard text.")
+        }
         session.setLocalClipboard(text: text)
     }
     private var renderer: FrameRenderer?
@@ -83,18 +82,12 @@ final class SessionViewController: NSViewController {
             }
         }
     }
-    private(set) var pendingPrompt: Prompt? {
-        didSet {
-            if pendingPrompt != nil { onControlEvent?("prompt.opened", nil) }
-        }
-    }
+    private(set) var pendingPrompt: Prompt?
     private(set) var credentialDraft: SessionCredentialDraft?
 
-    /// A nil `agent` means a person opened the tab in Remora.
-    func configureCommandLine(agent: String?, resolution: ConnectionResolution?) {
-        commandLine = agent != nil
-        startedBy = agent ?? "you"
-        if let agent { agentName = agent }
+    /// `commandLine` is false when a person opened the tab in Remora.
+    func configureCommandLine(_ commandLine: Bool, resolution: ConnectionResolution?) {
+        self.commandLine = commandLine
         attemptResolution =
             commandLine ? resolution ?? (connection.resolution == .fitToWindow ? .fixed(width: 1920, height: 1080) : connection.resolution) : nil
     }
@@ -154,7 +147,6 @@ final class SessionViewController: NSViewController {
         }
         onDisplayChange?(new.name(of: new.pendingID ?? new.selectedID))
         updateDesktopAccessibility()
-        onControlEvent?("session.display", nil)
         // The remote dropped the shown display. Show another rather than keep a picture of nothing.
         if let gone = old.selectedID ?? old.pendingID, new.selectedID == nil, new.pendingID == nil,
             !new.displays.contains(where: { $0.id == gone })
@@ -199,13 +191,14 @@ final class SessionViewController: NSViewController {
     func removeFrameDemand() { display.removeCommandLineDemand() }
 
     func resize(_ resolution: ConnectionResolution) throws {
-        guard state == .connected else { throw ControlFailure(.notConnected, "The session is not connected.") }
-        guard supportsDynamicResize else { throw ControlFailure(.unsupported, "The server does not support dynamic resizing.") }
+        guard state == .connected else { throw ControlFailure(.sessionNotReady, kind: "not_connected", "The session is not connected.") }
+        guard supportsDynamicResize else { throw ControlFailure(.actionNotSupported, "The server does not support dynamic resizing.") }
         guard case .fixed(let width, let height) = resolution, resolution.isValid else {
-            throw ControlFailure(.invalidArgument, "Resize requires fixed dimensions.")
+            throw ControlFailure(.invalidArgs, "Resize requires fixed dimensions.")
         }
         if let area = session?.maximumResizeArea, UInt64(width) * UInt64(height) > area {
-            throw ControlFailure(.unsupported, "The requested desktop exceeds the server's negotiated pixel area.", hint: "Choose a smaller resolution.")
+            throw ControlFailure(
+                .actionNotSupported, "The requested desktop exceeds the server's negotiated pixel area.", suggestion: "Choose a smaller resolution.")
         }
         attemptResolution = resolution
         display.followsWindow = false
@@ -213,7 +206,9 @@ final class SessionViewController: NSViewController {
     }
 
     func respondToPrompt(_ id: UUID, credentials answer: SessionCredentials?, trust: Bool = false, remember: Bool = false) throws {
-        guard let prompt = pendingPrompt, prompt.id == id else { throw ControlFailure(.promptResolved, "This prompt was already resolved.") }
+        guard let prompt = pendingPrompt, prompt.id == id else {
+            throw ControlFailure(.sessionNotReady, kind: "challenge_changed", "The challenge was answered or replaced.")
+        }
         if case .credentials(_, let challenge) = prompt {
             if let answer, remember {
                 try onRememberCredentials(attemptConnection, answer)
@@ -227,11 +222,11 @@ final class SessionViewController: NSViewController {
                 attemptWithholdsRejectedPassword = false
             }
             cancelChallenge = nil
-            dismissChallenge(action: answer == nil ? "cancel" : "connect")
+            dismissChallenge()
             challenge.responder.respond(answer)
         } else if case .certificate(_, let challenge) = prompt {
             cancelChallenge = nil
-            dismissChallenge(action: trust ? "connect" : "cancel")
+            dismissChallenge()
             challenge.responder.respond(trust ? .trust : .reject)
         }
     }
@@ -242,6 +237,7 @@ final class SessionViewController: NSViewController {
     private var controlFrameDemand = false
     var activeAgentInput: (any AgentInputRequest)?
     var agentInputCancellation: ControlFailure?
+    private var expiryTask: Task<Void, Never>?
 
     /// Take Over and Stop can cancel even events detached by the C drain loop.
     /// The executor keeps admission until the source's releases are submitted.
@@ -282,7 +278,6 @@ final class SessionViewController: NSViewController {
         didSet {
             if state != oldValue {
                 onStateChange(state)
-                onControlEvent?("session.state", nil)
             }
             updateDesktopAccessibility()
         }
@@ -303,7 +298,6 @@ final class SessionViewController: NSViewController {
         onAttentionChange: @escaping (Bool) -> Void,
         onKeyboardCaptureChange: @escaping (Bool) -> Void,
         onClose: @escaping () -> Void,
-        onPromptResolved: @escaping (UUID) -> Void,
         onRememberCredentials: @escaping (Connection, SessionCredentials) throws -> Void
     ) {
         self.connection = connection
@@ -313,7 +307,6 @@ final class SessionViewController: NSViewController {
         self.onAttentionChange = onAttentionChange
         self.onKeyboardCaptureChange = onKeyboardCaptureChange
         self.onClose = onClose
-        self.onPromptResolved = onPromptResolved
         self.onRememberCredentials = onRememberCredentials
         display = SessionDisplay(view: container)
         super.init(nibName: nil, bundle: nil)
@@ -331,7 +324,6 @@ final class SessionViewController: NSViewController {
         refreshReduceMotion()
         refreshOverlaySettings()
         capture.onRecordingStateChange = { [weak self] in
-            self?.onControlEvent?("recording.state", nil)
             self?.reportRecording()
         }
         capture.onRecordingActivityChange = { [weak self] active in
@@ -368,7 +360,7 @@ final class SessionViewController: NSViewController {
     }
 
     func reconnect() {
-        configureCommandLine(agent: commandLine ? startedBy : nil, resolution: nil)
+        configureCommandLine(commandLine, resolution: nil)
         startSession()
     }
 
@@ -689,7 +681,11 @@ final class SessionViewController: NSViewController {
         case .stateChanged(let state):
             sessionLog.info("State: \(String(describing: state), privacy: .public)")
             let previous = self.state
-            if case .reconnecting = state, previous == .connected { attemptID = UUID() }
+            if case .reconnecting = state, previous == .connected {
+                attemptID = UUID()
+                // A reconnect ends command-line control. The person's take over or stop survives.
+                endAgentControl()
+            }
             self.state = state
             switch state {
             case .connecting:
@@ -899,17 +895,10 @@ final class SessionViewController: NSViewController {
     }
 
     /// Cancels a waiting or shown credentials or certificate request.
-    private func dismissChallenge(action: String = "cancel") {
-        if let prompt = pendingPrompt {
+    private func dismissChallenge() {
+        if pendingPrompt != nil {
             pendingPrompt = nil
             credentialDraft = nil
-            onPromptResolved(prompt.id)
-            onControlEvent?(
-                "prompt.resolved",
-                .object([
-                    "prompt": .string(prompt.id.uuidString),
-                    "session": .string(attemptID.uuidString), "action": .string(action),
-                ]))
         }
         let cancel = cancelChallenge
         cancelChallenge = nil
@@ -1039,27 +1028,73 @@ private final class SessionContainerView: NSView {
 // MARK: Agent control
 
 extension SessionViewController {
-    func checkAgentInput() throws {
-        do { try control.checkInput() } catch SessionControl.Refusal.userActive {
-            throw ControlFailure(
-                .userActive, "The user has taken control of this session.")
-        } catch SessionControl.Refusal.agentStopped {
-            throw Self.agentStopped
-        } catch SessionControl.Refusal.observationRequired {
-            throw ControlFailure(.observationRequired, "Take a new screenshot before sending input.")
-        } catch {
-            throw ControlFailure(.inputBusy, "Control is being transferred.")
+    static let takenOver = ControlFailure(.policyDenied, kind: "taken_over", "The user has taken over this session.", disposition: .notDelivered)
+
+    /// Gives control to `client`, or throws why nobody else can take it now.
+    func grantControl(client: String) throws -> SessionControl.Owner {
+        do {
+            let owner = try control.grant(client: client, now: .now)
+            agentName = client
+            applyControl()
+            armExpiry()
+            return owner
+        } catch let refusal as SessionControl.Refusal {
+            throw failure(refusal)
         }
     }
 
-    static let agentStopped = ControlFailure(.agentStopped, "The user stopped agent control of this session.")
+    /// Checks that `id` holds control, and renews its lease. With `input`, also checks that it may send input now.
+    func checkControl(_ id: UUID, input: Bool = true) throws {
+        if let refusal = control.refusal(for: id) { throw failure(refusal) }
+        control.renew(id, now: .now)
+        armExpiry()
+        guard input else { return }
+        do { try control.checkInput(id) } catch let refusal as SessionControl.Refusal { throw failure(refusal) }
+    }
 
-    /// A nil `agent` comes from a request that did not name its program.
-    func attachAgentControl(agent: String?) throws {
-        try checkAgentInput()
-        try control.attach()
-        agentName = agent ?? "remora CLI"
-        applyControl()
+    func failure(_ refusal: SessionControl.Refusal) -> ControlFailure {
+        switch refusal {
+        case .userActive: Self.takenOver
+        case .agentStopped:
+            ControlFailure(.policyDenied, kind: "stopped", "The user stopped agent control of this session.", disposition: .notDelivered)
+        case .observationRequired:
+            ControlFailure(.staleScreenshot, kind: "observation_required", "Take a new screenshot before sending input.", disposition: .notDelivered)
+        case .inputBusy:
+            ControlFailure(
+                .timeout, kind: "lease_not_acquired", "Control is being transferred.", suggestion: "Send the command again once the handover finishes.",
+                disposition: .notDelivered)
+        case .held:
+            ControlFailure(
+                .controlHeld, "Another client holds control of this session.",
+                details: .object([
+                    "client": control.owner.map { .string($0.client) } ?? .null,
+                    "since": control.owner.map { .string($0.since.ISO8601Format()) } ?? .null,
+                    "expires_at": control.owner.map { .string($0.expiresAt.ISO8601Format()) } ?? .null,
+                ]), disposition: .notDelivered)
+        case .unknown: ControlFailure(.controlNotFound, kind: "unknown", "No session has this control ID.", disposition: .notDelivered)
+        case .ended(let reason):
+            ControlFailure(.controlNotFound, kind: reason.rawValue, Self.message(reason), disposition: .notDelivered)
+        }
+    }
+
+    private static func message(_ reason: SessionControl.EndReason) -> String {
+        switch reason {
+        case .released: "This control was stopped."
+        case .stopped: "The user stopped agent control of this session."
+        case .expired: "This control expired after 10 minutes without a command."
+        case .reconnected: "The session connected again, which ended this control."
+        }
+    }
+
+    /// Ends control when the lease runs out. Each grant, renewal and Resume arms it again.
+    private func armExpiry() {
+        expiryTask?.cancel()
+        guard let owner = control.owner else { return }
+        expiryTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, owner.expiresAt.timeIntervalSinceNow)))
+            guard !Task.isCancelled, let self, control.isExpired(at: .now) else { return }
+            try? await handoverAgentControl(.expire)
+        }
     }
 
     @objc private func refreshOverlaySettings() {
@@ -1104,20 +1139,25 @@ extension SessionViewController {
 
     /// Runs independently of a CLI caller's cancellation. Human forwarding stays
     /// closed until the input executor has completed its session-thread releases.
-    /// Only `.release` comes from the CLI; the user's Take Over and Stop come from the UI.
+    /// Take Over and Stop come from the person, release from the holder, and expiry from the lease.
     func handoverAgentControl(_ kind: SessionControl.Handover) async throws {
-        if control.isTransferring { throw ControlFailure(.inputBusy, "Control is being transferred.") }
-        let from = control.state.rawValue
-        guard control.beginHandover(kind, frame: frameRevision) else { return }
+        if control.isTransferring {
+            throw ControlFailure(.timeout, kind: "lease_not_acquired", "Control is being transferred.", disposition: .notDelivered)
+        }
+        let drains = control.beginHandover(kind, frame: frameRevision, now: .now)
+        if control.owner == nil { expiryTask?.cancel() }
+        guard drains else {
+            applyControl()
+            return
+        }
         inputGeometryRevision += 1
         applyControl()
         let failure =
             switch kind {
-            case .takeOver:
-                ControlFailure(
-                    .userActive, "The user has taken control of this session.")
-            case .stop: Self.agentStopped
-            case .release: ControlFailure(.cancelled, "Agent control was released.")
+            case .takeOver: Self.takenOver
+            case .stop: ControlFailure(.controlNotFound, kind: "stopped", "The user stopped agent control of this session.")
+            case .release: ControlFailure(.controlNotFound, kind: "released", "This control was stopped.")
+            case .expire: ControlFailure(.controlNotFound, kind: "expired", "This control expired after 10 minutes without a command.")
             }
         cancelAgentInput(failure)
         // The executor owns finish(). A failed release closes the transport, and a
@@ -1129,44 +1169,34 @@ extension SessionViewController {
         }
         control.completeHandover()
         applyControl()
-        onControlEvent?(
-            kind == .takeOver ? "user.tookOver" : "control.stopped",
-            .object([
-                "session": .string(attemptID.uuidString), "by": .string(kind == .release ? "cli" : "ui"), "from": .string(from),
-                "screenStale": .bool(true),
-            ]))
     }
 
-    /// Throws `user-active` or `agent-stopped` while the user holds control or is taking it.
-    /// CLI commands that would send input, start the session again or discard the tab's hold check this first.
+    /// Throws while the person holds control or is taking it.
+    /// Commands that would start the session again or discard the tab check this first.
     func checkUserHold() throws {
-        if control.canResume || control.isTransferring { try checkAgentInput() }
+        if control.isTransferring { throw failure(.inputBusy) }
+        switch control.state {
+        case .paused: throw failure(.userActive)
+        case .stopped: throw failure(.agentStopped)
+        case .idle, .active: break
+        }
     }
 
     func resumeAgentControl() throws {
-        guard isConnected else { throw ControlFailure(.notConnected, "The session is not connected.") }
-        let from = control.state.rawValue
-        guard let summary = control.resume(frame: frameRevision) else {
-            if control.isTransferring { throw ControlFailure(.inputBusy, "Control is being transferred.") }
+        guard isConnected else { throw ControlFailure(.sessionNotReady, kind: "not_connected", "The session is not connected.") }
+        guard control.resume(frame: frameRevision, now: .now) != nil else {
+            if control.isTransferring { throw failure(.inputBusy) }
             return
         }
         inputGeometryRevision += 1
+        armExpiry()
         applyControl()
-        onControlEvent?(
-            "user.resumed",
-            .object([
-                "session": .string(attemptID.uuidString), "by": .string("ui"), "from": .string(from),
-                "counts": .object([
-                    "clicks": .number(Double(summary.counts.clicks)),
-                    "keys": .number(Double(summary.counts.keys)), "scrolls": .number(Double(summary.counts.scrolls)),
-                ]),
-                "screenChanged": .bool(summary.screenChanged), "screenStale": .bool(true), "observationRequired": .bool(true),
-            ]))
     }
 
     private func endAgentControl() {
-        cancelAgentInput(ControlFailure(.sessionEnded, "The session ended during input."))
-        control.ended()
+        cancelAgentInput(ControlFailure(.sessionNotFound, kind: "session_ended", "The session ended during input."))
+        control.ended(now: .now)
+        expiryTask?.cancel()
         applyControl(sessionEnded: true)
     }
 

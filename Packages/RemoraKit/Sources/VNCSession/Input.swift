@@ -105,7 +105,7 @@ struct VNCInputState {
                 horizontal[sourceIndex] += positive ? -120 : 120
             }
             return true
-        case .unicode(let scalar):
+        case .unicode(let scalar, _):
             let mapped = VNCKey(scalar: scalar)
             // Do not release a key currently held by either source.
             guard !human.values.contains(where: { $0.keysym == mapped.keysym }),

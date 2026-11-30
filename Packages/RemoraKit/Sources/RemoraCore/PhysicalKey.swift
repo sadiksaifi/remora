@@ -26,7 +26,8 @@ public struct PhysicalKey: Sendable, Hashable {
         for token in tokens {
             let lower = token.lowercased()
             guard let key = table[aliases[lower] ?? lower] else {
-                throw ParseFailure("Unknown physical key '\(token)'. Use Delete for forward delete, Backspace for backward delete, or type for literal text.")
+                throw ParseFailure(
+                    "Unknown physical key '\(token)'. Use delete for forward delete, backspace for backward delete, or `keyboard text` for literal text.")
             }
             guard !keys.contains(key) else { throw ParseFailure("A chord cannot repeat \(key.name).") }
             keys.append(key)
@@ -36,9 +37,21 @@ public struct PhysicalKey: Sendable, Hashable {
                 ? keys.allSatisfy(\.isModifier)
                 : (keys.count == 1 || (keys.dropLast().allSatisfy(\.isModifier) && !keys.last!.isModifier))
         else {
-            throw ParseFailure("Use modifiers followed by one key. Use batch key-down actions to hold multiple keys.")
+            throw ParseFailure("Use modifiers followed by one key, joined with +.")
         }
         return keys
+    }
+
+    /// The combos that lock or log out the remote session: Win+L on Windows, and Ctrl+Cmd+Q and Shift+Cmd+Q on macOS.
+    /// They match in any order, with either side's modifier and with extra modifiers.
+    public static func locksOrLogsOut(_ chord: [Self]) -> Bool {
+        guard let key = chord.last, !key.isModifier else { return false }
+        let modifiers = Set(chord.dropLast().map { $0.name.replacing("Left", with: "").replacing("Right", with: "") })
+        switch key.name {
+        case "KeyL": return modifiers.contains("Meta")
+        case "KeyQ": return modifiers.isSuperset(of: ["Control", "Meta"]) || modifiers.isSuperset(of: ["Shift", "Meta"])
+        default: return false
+        }
     }
 
     private struct ParseFailure: LocalizedError {
