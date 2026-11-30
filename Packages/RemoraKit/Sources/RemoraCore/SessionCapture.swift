@@ -81,7 +81,7 @@ public protocol CaptureMedia: Sendable {
 }
 
 public protocol CaptureDestination: Sendable {
-    func reserve(connectionName: String, extension suffix: String) throws -> URL
+    @MainActor func reserve(connectionName: String, extension suffix: String) throws -> URL
 }
 
 public enum RecordingState: Sendable, Equatable {
@@ -168,7 +168,12 @@ public final class SessionCapture {
     public func saveScreenshot(_ png: Data, connectionName: String, output: URL? = nil) async throws -> URL {
         let destination = destination
         let url = try await Task.detached {
-            let url = try output.map(ScreenshotDestination.reserve(at:)) ?? destination.reserve(connectionName: connectionName, extension: "png")
+            let url: URL
+            if let output {
+                url = try ScreenshotDestination.reserve(at: output)
+            } else {
+                url = try await destination.reserve(connectionName: connectionName, extension: "png")
+            }
             do {
                 try png.write(to: url)
                 return url

@@ -14,13 +14,13 @@ private let sessionLog = Logger(subsystem: "com.peblon.remora", category: "Sessi
 final class SessionViewController: NSViewController {
     private(set) var connection: Connection
     private(set) var attemptConnection: Connection
-    private let credentialStore: CredentialStore
+    private let loadSavedPassword: (Connection) throws -> String?
     private let onStateChange: (SessionState) -> Void
     private let onAttentionChange: (Bool) -> Void
     private let onKeyboardCaptureChange: (Bool) -> Void
     private let onClose: () -> Void
     private let onPromptResolved: (UUID) -> Void
-    private let onRememberCredentials: (SessionCredentials) throws -> Void
+    private let onRememberCredentials: (Connection, SessionCredentials) throws -> Void
     var onControlEvent: ((String, ControlValue?) -> Void)?
     /// Receives the shown display's name, or nil while the remote reports at most one display.
     var onDisplayChange: ((String?) -> Void)?
@@ -211,7 +211,7 @@ final class SessionViewController: NSViewController {
     func respondToPrompt(_ id: UUID, credentials answer: SessionCredentials?, trust: Bool = false, remember: Bool = false) throws {
         guard let prompt = pendingPrompt, prompt.id == id else { throw ControlFailure(.promptResolved, "This prompt was already resolved.") }
         if case .credentials(_, let challenge) = prompt {
-            if let answer, remember { try onRememberCredentials(answer) }
+            if let answer, remember { try onRememberCredentials(attemptConnection, answer) }
             credentials = answer
             // Cancelling keeps the rejection, so the saved password isn't sent next time.
             if answer != nil {
@@ -281,17 +281,17 @@ final class SessionViewController: NSViewController {
     lazy var capture = SessionCapture(media: AppleCaptureMedia(overlays: inputOverlays), destination: ScreenshotDestination { AppSettings.saveFolder })
 
     init(
-        connection: Connection, credentialStore: CredentialStore,
+        connection: Connection, loadSavedPassword: @escaping (Connection) throws -> String?,
         onStateChange: @escaping (SessionState) -> Void,
         onAttentionChange: @escaping (Bool) -> Void,
         onKeyboardCaptureChange: @escaping (Bool) -> Void,
         onClose: @escaping () -> Void,
         onPromptResolved: @escaping (UUID) -> Void,
-        onRememberCredentials: @escaping (SessionCredentials) throws -> Void
+        onRememberCredentials: @escaping (Connection, SessionCredentials) throws -> Void
     ) {
         self.connection = connection
         self.attemptConnection = connection
-        self.credentialStore = credentialStore
+        self.loadSavedPassword = loadSavedPassword
         self.onStateChange = onStateChange
         self.onAttentionChange = onAttentionChange
         self.onKeyboardCaptureChange = onKeyboardCaptureChange
@@ -307,7 +307,7 @@ final class SessionViewController: NSViewController {
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(refreshOverlaySettings),
-            name: UserDefaults.didChangeNotification, object: nil)
+            name: AppSettings.didChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(refreshReduceMotion),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -330,7 +330,7 @@ final class SessionViewController: NSViewController {
     }
 
     required init?(coder: NSCoder) {
-        fatalError("Use init(connection:credentialStore:onStateChange:onAttentionChange:onKeyboardCaptureChange:onClose:)")
+        fatalError("Use init(connection:loadSavedPassword:onStateChange:onAttentionChange:onKeyboardCaptureChange:onClose:)")
     }
 
     isolated deinit {
@@ -557,7 +557,7 @@ final class SessionViewController: NSViewController {
             } else {
                 currentCredentials = SessionCredentials(
                     username: connection.username, domain: connection.kind == .rdp ? connection.domain ?? "" : "",
-                    password: try credentialStore.password(for: connection.id) ?? ""
+                    password: try loadSavedPassword(connection) ?? ""
                 )
                 credentials = currentCredentials
             }

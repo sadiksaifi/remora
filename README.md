@@ -40,6 +40,12 @@ Your AI agents can see, click and type on your remote desktops through the `remo
 
 Then ask your agent to do something on one of your remote machines.
 
+## Dotfiles
+
+Remora saves preferences in `~/.config/remora/settings.json` and connection profiles in `~/.config/remora/connections.json`. If you set an absolute `XDG_CONFIG_HOME` in the app's launch environment, Remora uses the `remora` directory there. You can edit the files or symlink them into your dotfiles repository. The `$schema` URL in each generated file gives your editor completions for that Remora release.
+
+Remora imports existing profiles and preferences on first launch. Each profile's UUID keeps its saved password linked in Keychain. Connection history stays on the Mac.
+
 ## License
 
 Remora is open source under the [GNU GPL v3](LICENSE).

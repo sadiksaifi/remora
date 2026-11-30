@@ -214,7 +214,9 @@ private final class DesktopSink: FrameSink, @unchecked Sendable {
 @Test @MainActor func onlyASessionThatConnectsSetsTheLastConnectedDate() async throws {
     let connection = try Connection()
     defer { connection.close() }
-    let store = try ConnectionStore(fileURL: connection.directory.appendingPathComponent("connections.json"))
+    let store = try ConnectionStore(
+        fileURL: connection.directory.appending(path: "connections.json"), schema: "example-schema",
+        legacyURL: connection.directory.appending(path: "legacy.json"), stateURL: connection.directory.appending(path: "connection-state.json"))
     let saved = RemoraCore.Connection(name: "Test", host: "127.0.0.1", username: "synthetic")
     try store.add(saved)
     func lastConnected() -> Date? { store.connections.first?.lastConnected }

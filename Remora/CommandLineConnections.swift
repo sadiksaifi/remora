@@ -17,7 +17,8 @@ extension CommandLineController {
 
     func connectionInfo(_ connection: Connection, metadataSaved: Bool = false) throws -> ControlValue {
         guard case .object(var fields) = try ControlValue.encoding(connection) else { return .null }
-        fields["hasPassword"] = .bool(try credential({ try credentialStore.password(for: connection.id) != nil }, metadataSaved: metadataSaved))
+        fields["hasPassword"] = .bool(
+            try credential({ try connectionStore.password(for: connection, using: credentialStore) != nil }, metadataSaved: metadataSaved))
         fields["session"] = sessions.session(for: connection.id).map { .string($0.attemptID.uuidString) } ?? .null
         return .object(fields)
     }
@@ -34,14 +35,17 @@ extension CommandLineController {
     }
 
     private func store(_ operation: () throws -> Void) throws {
-        do { try operation() } catch { throw ControlFailure(.storeFailed, "Could not save connection metadata.") }
+        do {
+            try operation()
+        } catch let issue as ConfigurationFailure {
+            throw configurationFailure(issue)
+        } catch {
+            throw ControlFailure(.storeFailed, "Could not save connection metadata.")
+        }
     }
 
-    func savePassword(_ password: String, id: UUID, metadataSaved: Bool = false) throws {
-        try credential(
-            {
-                if password.isEmpty { try credentialStore.removePassword(for: id) } else { try credentialStore.setPassword(password, for: id) }
-            }, metadataSaved: metadataSaved)
+    private func savePassword(_ password: String, for connection: Connection, metadataSaved: Bool = false) throws {
+        try credential({ try connectionStore.setPassword(password, for: connection, using: credentialStore) }, metadataSaved: metadataSaved)
     }
 
     func handleConnection(_ request: ControlRequest) throws -> ControlValue {
@@ -56,6 +60,11 @@ extension CommandLineController {
         default: throw ControlFailure(.unknownCommand, "Unknown connection command.")
         }
         try request.validateArguments(allowed)
+        if request.command == "connection.list" || request.command == "connection.get" {
+            try? sessions.reloadConnections()
+        } else {
+            try store { try sessions.reloadConnections() }
+        }
         if request.command == "connection.list" {
             let search = try request.string("search")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             // Listing never reads passwords or their Keychain items.
@@ -103,9 +112,9 @@ extension CommandLineController {
             try store { if isNew { try connectionStore.add(updated) } else { try connectionStore.update(updated) } }
             sessions.update(updated)
             if let password {
-                try savePassword(password, id: updated.id, metadataSaved: true)
+                try savePassword(password, for: updated, metadataSaved: true)
             } else if clear {
-                try savePassword("", id: updated.id, metadataSaved: true)
+                try savePassword("", for: updated, metadataSaved: true)
             }
             return try connectionInfo(updated, metadataSaved: true)
         }
@@ -113,18 +122,18 @@ extension CommandLineController {
         switch request.command {
         case "connection.get": return try connectionInfo(original)
         case "connection.duplicate":
-            let password = try credential { try credentialStore.password(for: original.id) }
+            let password = try credential { try connectionStore.password(for: original, using: credentialStore) }
             var copy = original
             copy.id = UUID()
             copy.lastConnected = nil
             copy.name = try request.string("name") ?? original.name + " copy"
             copy = try ConnectionPatch(name: copy.name).applying(to: copy)
             try store { try connectionStore.add(copy) }
-            if let password { try savePassword(password, id: copy.id, metadataSaved: true) }
+            if let password { try savePassword(password, for: copy, metadataSaved: true) }
             return try connectionInfo(copy, metadataSaved: true)
         case "connection.delete":
             try store { try connectionStore.delete(ids: [original.id]) }
-            try savePassword("", id: original.id, metadataSaved: true)
+            try savePassword("", for: original, metadataSaved: true)
             return .object(["deleted": .bool(true), "connection": .string(original.id.uuidString)])
         default: throw ControlFailure(.unknownCommand, "Unknown connection command.")
         }

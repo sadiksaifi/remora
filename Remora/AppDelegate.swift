@@ -13,6 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var shortcutsWindow: NSWindow?
     private var sessionTabs: SessionTabs?
     private var commandLineController: CommandLineController?
+    private var configurationErrors: [String: String] = [:]
     private var terminationPending = false
     private var commandLineQuit = false
     /// The command line launches Remora this way: no window and no Dock icon, only the menu bar icon.
@@ -42,10 +43,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
             #endif
-            let connectionStore = try ConnectionStore(fileURL: AppIdentity.current.supportDirectory.appending(path: "connections.json"))
+            let identity = AppIdentity.current
+            let connectionStore = try ConnectionStore(
+                fileURL: identity.configurationDirectory.appending(path: "connections.json"), schema: AppSettings.schema(for: "connections"),
+                legacyURL: identity.supportDirectory.appending(path: "connections.json"),
+                stateURL: identity.supportDirectory.appending(path: "connection-state.json"))
             let credentialStore = CredentialStore(service: AppIdentity.current.bundleIdentifier)
             let sessionTabs = SessionTabs(connectionStore: connectionStore, credentialStore: credentialStore)
             self.sessionTabs = sessionTabs
+            AppSettings.setUpdater(updater.sparkle)
+            try? AppSettings.reload()
+            updater.start()
             let windowController = MainWindowController(
                 connectionStore: connectionStore,
                 credentialStore: credentialStore,
@@ -90,7 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     }
                 }
             }
-            if !Self.launchedInBackground { showMainWindow() }
+            if !Self.launchedInBackground {
+                showMainWindow()
+                Task { reportConfigurationErrors() }
+            }
             #if DEBUG
             if UserDefaults.standard.bool(forKey: "RemoraRendererDemo") {
                 rendererDemo = RendererDemo(renderer: try FrameRenderer())
@@ -101,6 +112,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             configureMenu()
             NSApplication.shared.presentError(error)
             NSApplication.shared.terminate(nil)
+        }
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        reportConfigurationErrors()
+    }
+
+    private func reportConfigurationErrors() {
+        guard let sessionTabs else { return }
+        checkConfiguration("settings") { try AppSettings.reload() }
+        checkConfiguration("connections") { try sessionTabs.reloadConnections() }
+    }
+
+    private func checkConfiguration(_ name: String, reload: () throws -> Void) {
+        do {
+            try reload()
+            configurationErrors[name] = nil
+        } catch {
+            guard configurationErrors[name] != error.localizedDescription else { return }
+            configurationErrors[name] = error.localizedDescription
+            NSApplication.shared.presentError(error)
         }
     }
 

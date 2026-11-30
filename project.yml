@@ -51,6 +51,9 @@ targets:
       - path: Vendor/licenses
         type: folder
         buildPhase: resources
+      - path: schemas
+        type: folder
+        buildPhase: resources
     dependencies:
       - target: RemoraCLI
         embed: true

@@ -4,28 +4,6 @@ import RemoraCore
 import Sparkle
 import SwiftUI
 
-/// Remora's settings in user defaults, also exposed by the command line.
-enum AppSettings {
-    static let showAgentPointerKey = "ShowAgentPointer"
-    static let showPointerInRecordingsKey = "ShowPointerInRecordings"
-    static let showKeyPressesKey = "ShowKeyPresses"
-    static var showAgentPointer: Bool { UserDefaults.standard.object(forKey: showAgentPointerKey) as? Bool ?? true }
-    static var showPointerInRecordings: Bool { UserDefaults.standard.object(forKey: showPointerInRecordingsKey) as? Bool ?? true }
-    static var showKeyPresses: Bool { UserDefaults.standard.bool(forKey: showKeyPressesKey) }
-    /// A multiple of the key press display's standard size, within `KeyPressPill.sizes`.
-    static let keyPressSizeKey = "KeyPressSize"
-    static var keyPressSize: Double { UserDefaults.standard.object(forKey: keyPressSizeKey) as? Double ?? 1 }
-    /// A folder path. Empty means the macOS screenshot location.
-    static let saveLocationKey = "SaveLocation"
-
-    /// The folder for screenshots and recordings, or nil for the macOS screenshot location.
-    static var saveFolder: URL? { folder(UserDefaults.standard.string(forKey: saveLocationKey) ?? "") }
-
-    static func folder(_ path: String) -> URL? {
-        path.isEmpty ? nil : URL(filePath: path, directoryHint: .isDirectory)
-    }
-}
-
 extension NSApplication {
     /// SwiftUI gives the Settings scene's window this identifier.
     var settingsWindow: NSWindow? { windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" } }
@@ -74,11 +52,6 @@ private struct StatusLabel: View {
 
 private struct GeneralPane: View {
     let updater: SPUUpdater?
-    @AppStorage(SystemShortcutCapture.enabledKey) private var captureShortcuts = true
-    @AppStorage(AppSettings.showKeyPressesKey) private var showKeyPresses = false
-    @AppStorage(AppSettings.keyPressSizeKey) private var keyPressSize = 1.0
-    @AppStorage(AppSettings.saveLocationKey) private var saveLocation = ""
-    @AppStorage(AppSettings.showPointerInRecordingsKey) private var showPointer = true
     @State private var trusted = SystemShortcutCapture.isTrusted
     @State private var choosingFolder = false
     private enum Choice { case current, screenshotLocation, other }
@@ -86,12 +59,12 @@ private struct GeneralPane: View {
     private static let keyPressesTitle = "Show key presses"
     private static let pointerTitle = "Show pointer in recordings"
 
-    private var folder: URL { AppSettings.folder(saveLocation) ?? ScreenshotDestination.screenshotLocation }
+    private var folder: URL { AppSettings.saveFolder ?? ScreenshotDestination.screenshotLocation }
 
     var body: some View {
         Form {
             Section("Keyboard") {
-                Toggle(isOn: $captureShortcuts) {
+                Toggle(isOn: AppSettings.binding(\.captureSystemShortcuts, default: true)) {
                     Text(Self.captureShortcutsTitle)
                     Text("While a session tab is active, shortcuts like Command-Tab and Command-Space go to the remote computer.")
                 }
@@ -113,24 +86,24 @@ private struct GeneralPane: View {
                             .accessibilityIdentifier("accessibilityPermission")
                     }
                 }
-                .disabled(!captureShortcuts)
+                .disabled(!AppSettings.captureSystemShortcuts)
             }
             Section("Key Presses") {
-                Toggle(isOn: $showKeyPresses) {
+                Toggle(isOn: AppSettings.binding(\.showKeyPresses, default: false)) {
                     Text(Self.keyPressesTitle)
                     Text("Typed text, including passwords, appears on screen and in recordings.")
                 }
                 .accessibilityLabel(Self.keyPressesTitle)
                 .accessibilityIdentifier("showKeyPresses")
                 // Like the Dock's size slider: small and large glyphs at the ends, snapping to quarter steps.
-                Slider(value: $keyPressSize, in: KeyPressPill.sizes, step: 0.25) {
+                Slider(value: AppSettings.binding(\.keyPressSize, default: 1), in: KeyPressPill.sizes, step: 0.25) {
                     Text("Size")
                 } minimumValueLabel: {
                     Image(systemName: "textformat.size.smaller").accessibilityLabel("Small")
                 } maximumValueLabel: {
                     Image(systemName: "textformat.size.larger").accessibilityLabel("Large")
                 }
-                .disabled(!showKeyPresses)
+                .disabled(!AppSettings.showKeyPresses)
                 .accessibilityIdentifier("keyPressSize")
             }
             Section("Screenshots and Recordings") {
@@ -141,7 +114,7 @@ private struct GeneralPane: View {
                         set: { choice in
                             switch choice {
                             case .current: break
-                            case .screenshotLocation: saveLocation = ""
+                            case .screenshotLocation: AppSettings.set(\.saveLocation, to: "")
                             case .other: choosingFolder = true
                             }
                         })
@@ -152,7 +125,7 @@ private struct GeneralPane: View {
                     Text("Other…").tag(Choice.other)
                 }
                 .accessibilityIdentifier("saveLocation")
-                Toggle(isOn: $showPointer) {
+                Toggle(isOn: AppSettings.binding(\.showPointerInRecordings, default: true)) {
                     Text(Self.pointerTitle)
                     Text("Recordings show your pointer with a ring on each click, and the command line's cursor. Screenshots never do.")
                 }
@@ -163,7 +136,7 @@ private struct GeneralPane: View {
         }
         .settingsPane()
         .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { saveLocation = url.path }
+            if case .success(let url) = result { AppSettings.set(\.saveLocation, to: url.path) }
         }
         .fileDialogDefaultDirectory(folder)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -181,11 +154,11 @@ private struct UpdatesSection: View {
 
     var body: some View {
         Section("Updates") {
-            Toggle("Check for updates automatically", isOn: Binding(get: { checks }, set: { updater.automaticallyChecksForUpdates = $0 }))
+            Toggle("Check for updates automatically", isOn: Binding(get: { checks }, set: { AppSettings.setUpdate(\.checkAutomatically, to: $0) }))
                 .accessibilityIdentifier("checkForUpdates")
             Toggle(
                 "Download and install updates automatically",
-                isOn: Binding(get: { installs }, set: { updater.automaticallyDownloadsUpdates = $0 })
+                isOn: Binding(get: { installs }, set: { AppSettings.setUpdate(\.installAutomatically, to: $0) })
             )
             .disabled(!checks)
             .accessibilityIdentifier("installUpdates")
@@ -268,7 +241,6 @@ private struct LinkFixButton: View {
 }
 
 private struct CommandLinePane: View {
-    @AppStorage(AppSettings.showAgentPointerKey) private var showAgentPointer = true
     @State private var state: CommandLineTool.State?
     @State private var showsPathAdvice = false
     @State private var isOnPath: Bool?
@@ -322,7 +294,7 @@ private struct CommandLinePane: View {
             }
             AgentSkillSection()
             Section("Pointer") {
-                Toggle(isOn: $showAgentPointer) {
+                Toggle(isOn: AppSettings.binding(\.showAgentPointer, default: true)) {
                     Text(Self.pointerTitle)
                     Text("It never appears in screenshots.")
                 }

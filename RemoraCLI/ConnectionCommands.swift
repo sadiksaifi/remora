@@ -47,6 +47,7 @@ func readPipedInput(until deadline: ContinuousClock.Instant) async throws -> Dat
 struct ConnectionCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "connection", abstract: "Manage saved connections.",
+        discussion: "Remora saves profiles in connections.json, passwords in Keychain, and connection history in private app storage.",
         subcommands: [List.self, Get.self, Create.self, Update.self, Duplicate.self, Delete.self])
     @OptionGroup var options: CommonOptions
 

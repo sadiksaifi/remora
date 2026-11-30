@@ -74,6 +74,14 @@ final class SessionTabs {
         sessions[id]
     }
 
+    func reloadConnections() throws {
+        let before = Dictionary(uniqueKeysWithValues: connectionStore.connections.map { ($0.id, $0) })
+        try connectionStore.reload()
+        for connection in connectionStore.connections where before[connection.id] != connection {
+            update(connection)
+        }
+    }
+
     /// Opens or reuses a tab. Background callers leave selection unchanged. Ended tabs reconnect in place.
     /// The command line passes its program's label as `agent`. Returns true when it started a new session.
     @discardableResult
@@ -93,7 +101,8 @@ final class SessionTabs {
             return true
         }
         let session = SessionViewController(
-            connection: connection, credentialStore: credentialStore,
+            connection: connection,
+            loadSavedPassword: { [connectionStore, credentialStore] in try connectionStore.password(for: $0, using: credentialStore) },
             onStateChange: { [weak self] state in
                 guard let self else { return }
                 update(id) { $0.state = state }
@@ -111,21 +120,22 @@ final class SessionTabs {
                 resolvedPrompts.append(prompt)
                 if resolvedPrompts.count > 64 { resolvedPrompts.removeFirst() }
             },
-            onRememberCredentials: { [weak self] credentials in
-                guard let self,
+            onRememberCredentials: { [weak self] attempt, credentials in
+                guard let self else { throw ControlFailure(.appUnavailable, "Remora is stopping.") }
+                try reloadConnections()
+                guard
                     let current = connectionStore.connections.first(where: { $0.id == id })
                 else {
                     throw ControlFailure(.notFound, "The saved connection was deleted.")
+                }
+                guard connectionStore.sameAccount(attempt, current) else {
+                    throw ControlFailure(.storeFailed, "The saved account changed during this attempt.", hint: "Reconnect to the current saved profile.")
                 }
                 let updated = try ConnectionPatch(username: credentials.username, domain: credentials.domain).applying(to: current)
                 do { try connectionStore.update(updated) } catch { throw ControlFailure(.storeFailed, "Could not save account metadata.") }
                 self.update(updated)
                 do {
-                    if credentials.password.isEmpty {
-                        try credentialStore.removePassword(for: id)
-                    } else {
-                        try credentialStore.setPassword(credentials.password, for: id)
-                    }
+                    try connectionStore.setPassword(credentials.password, for: updated, using: credentialStore)
                 } catch {
                     throw ControlFailure(
                         .credentialFailed, "Account metadata was saved, but the password operation failed.", details: .object(["recordSaved": .bool(true)]))

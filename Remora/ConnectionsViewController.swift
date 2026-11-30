@@ -380,7 +380,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
 
     private func storedPassword(for connection: Connection) -> String? {
         do {
-            return try credentialStore.password(for: connection.id) ?? ""
+            return try connectionStore.password(for: connection, using: credentialStore) ?? ""
         } catch {
             showAlert("Couldn’t Read Password", error: error, on: hostWindow)
             return nil
@@ -393,6 +393,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private func save(_ draft: Connection, password: String, original: Connection, originalPassword: String, isNew: Bool) -> Connection? {
         var connection = draft
         do {
+            try sessionTabs.reloadConnections()
             if let current = connectionStore.connections.first(where: { $0.id == connection.id }) {
                 connection = try ConnectionPatch(from: original, to: draft).applying(to: current)
                 try connectionStore.update(connection)
@@ -401,11 +402,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
                 try connectionStore.add(connection)
             }
             if password != originalPassword || isNew {
-                if password.isEmpty {
-                    try credentialStore.removePassword(for: connection.id)
-                } else {
-                    try credentialStore.setPassword(password, for: connection.id)
-                }
+                try connectionStore.setPassword(password, for: connection, using: credentialStore)
             }
         } catch {
             showAlert("Couldn’t Save Connection", error: error, on: editorController?.view.window ?? hostWindow)
@@ -419,6 +416,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
 
     private func deleteConnections(ids: Set<UUID>) {
         do {
+            try sessionTabs.reloadConnections()
             try connectionStore.delete(ids: ids)
             for id in ids {
                 try credentialStore.removePassword(for: id)
@@ -467,7 +465,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private func showAlert(_ title: String, error: any Error, on window: NSWindow?) {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = Self.message(for: error)
+        alert.informativeText = error.localizedDescription
         if let window {
             alert.beginSheetModal(for: window)
         } else {
@@ -475,16 +473,6 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         }
     }
 
-    private static func message(for error: any Error) -> String {
-        switch error {
-        case ConnectionStore.StorageError.loadFailed(_, let underlying),
-            ConnectionStore.StorageError.quarantineFailed(_, let underlying),
-            ConnectionStore.StorageError.saveFailed(_, let underlying):
-            underlying.localizedDescription
-        default:
-            error.localizedDescription
-        }
-    }
 }
 
 extension Connection {

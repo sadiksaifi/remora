@@ -3,76 +3,213 @@ import Observation
 
 @MainActor @Observable
 public final class ConnectionStore {
-    public enum StorageError: Error {
-        case loadFailed(URL, underlying: any Error)
-        case quarantineFailed(URL, underlying: any Error)
-        case saveFailed(URL, underlying: any Error)
+    private struct CredentialAccount: Codable, Equatable {
+        let kind: Connection.Kind
+        let host: String
+        let port: Int
+        let username: String
+        let domain: String?
+        let vncMode: VNCMode
+
+        init(_ connection: Connection) {
+            kind = connection.kind
+            host = connection.host.lowercased()
+            port = connection.port
+            username = connection.username
+            domain = connection.domain
+            vncMode = connection.vncMode
+        }
     }
 
-    public private(set) var connections: [Connection]
-    private let fileURL: URL
+    private struct State: Codable, Equatable {
+        var imported = false
+        var lastConnected: [UUID: Date] = [:]
+        var accounts: [UUID: CredentialAccount] = [:]
+        // The CLI has always accepted this option for VNC. Keep its value in app state.
+        var vncResolutions: [UUID: ConnectionResolution] = [:]
+    }
 
-    public init(fileURL: URL) throws {
-        self.fileURL = fileURL
-        connections = []
-        let data: Data
-        do {
-            try FileManager.default.createDirectory(
-                at: fileURL.deletingLastPathComponent(),
-                withIntermediateDirectories: true
-            )
-            guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
-            data = try Data(contentsOf: fileURL)
-        } catch {
-            throw StorageError.loadFailed(fileURL, underlying: error)
-        }
+    public private(set) var connections: [Connection] = []
+    private let file: ConfigurationFile<ConnectionDocument>
+    private let schema: String
+    private let legacyURL: URL
+    private let stateFile: ConfigurationFile<State>
+    private var stateRevision: ConfigurationFile<State>.Revision
+    private var state: State
+    private var document = ConnectionDocument()
+    private var revision: ConfigurationFile<ConnectionDocument>.Revision?
 
-        do {
-            connections = try JSONDecoder().decode([Connection].self, from: data)
-        } catch {
-            var archiveURL = fileURL.appendingPathExtension("corrupt")
-            if FileManager.default.fileExists(atPath: archiveURL.path) {
-                archiveURL = archiveURL.appendingPathExtension(UUID().uuidString)
-            }
-            do {
-                try FileManager.default.moveItem(at: fileURL, to: archiveURL)
-            } catch {
-                throw StorageError.quarantineFailed(fileURL, underlying: error)
-            }
+    public init(fileURL: URL, schema: String, legacyURL: URL, stateURL: URL) throws {
+        file = ConfigurationFile(url: fileURL)
+        self.schema = schema
+        self.legacyURL = legacyURL
+        stateFile = ConfigurationFile(url: stateURL)
+        let initialState = try stateFile.read()
+        stateRevision = initialState
+        state = try initialState.data.map(stateFile.decode) ?? State()
+        // Keep the app available to report a bad editable file and reload it after a fix.
+        try? reload()
+    }
+
+    public func reload() throws {
+        let current = try file.read()
+        if !state.imported {
+            try importLegacy(existing: current)
+        } else if revision != current {
+            document = try current.data.map(file.decode) ?? ConnectionDocument()
+            revision = current
+            publish()
         }
     }
 
     public func add(_ connection: Connection) throws {
-        try save(connections + [connection])
+        var updated = document
+        updated.connections.append(ConnectionProfile(connection))
+        var local = state
+        local.accounts[connection.id] = CredentialAccount(connection)
+        local.vncResolutions[connection.id] = privateResolution(connection)
+        try save(updated, state: local)
     }
 
     public func update(_ connection: Connection) throws {
-        guard let index = connections.firstIndex(where: { $0.id == connection.id }) else { return }
-        var updated = connections
-        updated[index] = connection
-        try save(updated)
+        guard let index = document.connections.firstIndex(where: { $0.id == connection.id }) else { return }
+        var updated = document
+        updated.connections[index] = ConnectionProfile(connection, preserving: updated.connections[index])
+        var local = state
+        if local.accounts[connection.id] == CredentialAccount(document.connections[index].connection) {
+            local.accounts[connection.id] = CredentialAccount(connection)
+        }
+        local.vncResolutions[connection.id] = privateResolution(connection)
+        try save(updated, state: local)
     }
 
     public func delete(ids: Set<UUID>) throws {
-        try save(connections.filter { !ids.contains($0.id) })
-    }
-
-    /// Takes every state a connection's session reports. Only a session that reaches the connected state sets
-    /// the last-connected date, so an attempt that is refused, times out or fails its credentials leaves it alone.
-    public func sessionChanged(to state: SessionState, id: UUID) throws {
-        guard state == .connected, var connection = connections.first(where: { $0.id == id }) else { return }
-        connection.lastConnected = Date()
-        try update(connection)
-    }
-
-    private func save(_ updated: [Connection]) throws {
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try encoder.encode(updated).write(to: fileURL, options: .atomic)
-            connections = updated
-        } catch {
-            throw StorageError.saveFailed(fileURL, underlying: error)
+        var updated = document
+        updated.connections.removeAll { ids.contains($0.id) }
+        var local = state
+        for id in ids {
+            local.lastConnected[id] = nil
+            local.accounts[id] = nil
+            local.vncResolutions[id] = nil
         }
+        try save(updated, state: local)
+    }
+
+    public func sessionChanged(to session: SessionState, id: UUID) throws {
+        guard session == .connected, connections.contains(where: { $0.id == id }) else { return }
+        var local = state
+        local.lastConnected[id] = Date()
+        try saveState(local)
+        publish()
+    }
+
+    public func sameAccount(_ first: Connection, _ second: Connection) -> Bool {
+        CredentialAccount(first) == CredentialAccount(second)
+    }
+
+    func permitsSavedPassword(for connection: Connection) -> Bool {
+        let account = CredentialAccount(connection)
+        return state.accounts[connection.id] == account
+            && connections.contains {
+                $0.id == connection.id && CredentialAccount($0) == account
+            }
+    }
+
+    public func password(for connection: Connection, using credentials: CredentialStore) throws -> String? {
+        guard permitsSavedPassword(for: connection) else { return nil }
+        return try credentials.password(for: connection.id)
+    }
+
+    public func setPassword(_ password: String, for connection: Connection, using credentials: CredentialStore) throws {
+        if password.isEmpty {
+            try credentials.removePassword(for: connection.id)
+            return
+        }
+        guard connections.contains(where: { $0.id == connection.id && CredentialAccount($0) == CredentialAccount(connection) }) else {
+            throw ConfigurationFailure(url: file.url, reason: "The saved account changed. Open the current connection before saving a password.")
+        }
+        if permitsSavedPassword(for: connection) {
+            try credentials.setPassword(password, for: connection.id)
+            return
+        }
+        var local = state
+        local.accounts[connection.id] = nil
+        try saveState(local)
+        try credentials.setPassword(password, for: connection.id)
+        local.accounts[connection.id] = CredentialAccount(connection)
+        try saveState(local)
+    }
+
+    private func importLegacy(existing: ConfigurationFile<ConnectionDocument>.Revision) throws {
+        let imported = try existing.data.map(file.decode)
+        let legacy = ConfigurationFile<[Connection]>(url: legacyURL)
+        let previous: [Connection]
+        if imported != nil {
+            // A usable dotfile takes precedence even if the old file cannot be read.
+            previous = (try? legacy.read().data.map(legacy.decode)) ?? []
+        } else {
+            previous = try legacy.read().data.map(legacy.decode) ?? []
+        }
+        var local = state
+        local.imported = true
+        for connection in previous {
+            local.lastConnected[connection.id] = connection.lastConnected
+            local.accounts[connection.id] = CredentialAccount(connection)
+            local.vncResolutions[connection.id] = privateResolution(connection)
+        }
+        if let imported {
+            try saveState(local)
+            revision = existing
+            document = imported
+        } else {
+            let replacement = ConnectionDocument(schema: schema, connections: previous.map { ConnectionProfile($0) })
+            // Leave import pending until both writes succeed. An interrupted import can safely resume.
+            local.imported = false
+            try saveState(local)
+            revision = try file.write(replacement, replacing: existing)
+            document = replacement
+            local.imported = true
+            try saveState(local)
+        }
+        publish()
+    }
+
+    private func privateResolution(_ connection: Connection) -> ConnectionResolution? {
+        connection.kind == .vnc && connection.resolution != .fitToWindow ? connection.resolution : nil
+    }
+
+    private func save(_ edited: ConnectionDocument, state local: State) throws {
+        guard let revision else {
+            try reload()
+            throw ConfigurationFailure(url: file.url, reason: "Reloaded the configuration. Try the edit again.")
+        }
+        var edited = edited
+        if edited.schema == nil { edited.schema = schema }
+        let prior = state
+        try saveState(local)
+        do {
+            self.revision = try file.write(edited, replacing: revision)
+        } catch {
+            try saveState(prior)
+            throw error
+        }
+        document = edited
+        publish()
+    }
+
+    private func saveState(_ edited: State) throws {
+        guard edited != state else { return }
+        stateRevision = try stateFile.write(edited, replacing: stateRevision)
+        state = edited
+    }
+
+    private func publish() {
+        let updated = document.connections.map { entry in
+            var connection = entry.connection
+            connection.lastConnected = state.lastConnected[entry.id]
+            if entry.kind == .vnc, let override = state.vncResolutions[entry.id] { connection.resolution = override }
+            return connection
+        }
+        if connections != updated { connections = updated }
     }
 }

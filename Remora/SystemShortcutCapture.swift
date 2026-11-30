@@ -7,8 +7,7 @@ final class SystemShortcutCapture {
     static var isTrusted: Bool { AXIsProcessTrusted() }
 
     /// The Settings toggle. Capture is on unless the user turned it off.
-    nonisolated static let enabledKey = "CaptureSystemShortcuts"
-    static var isEnabled: Bool { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
+    static var isEnabled: Bool { AppSettings.captureSystemShortcuts }
 
     /// Opens the Privacy & Security pane that grants Accessibility trust. macOS 27 names it
     /// Device Control and Data Access. An untrusted Remora first asks to be added to that list,

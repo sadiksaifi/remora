@@ -435,7 +435,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     /// A global setting, so every session shows the same state.
     @objc func toggleShowKeyPresses(_ sender: Any?) {
-        UserDefaults.standard.set(!AppSettings.showKeyPresses, forKey: AppSettings.showKeyPressesKey)
+        do { try AppSettings.update { $0.showKeyPresses = !($0.showKeyPresses ?? false) } } catch {
+            NSApplication.shared.presentError(error)
+        }
     }
 
     @objc private func chooseDisplay(_ sender: NSMenuItem) {

@@ -2,6 +2,10 @@ import AppKit
 import RemoraControl
 import RemoraCore
 
+func configurationFailure(_ issue: ConfigurationFailure) -> ControlFailure {
+    ControlFailure(.storeFailed, issue.localizedDescription, hint: issue.recoverySuggestion)
+}
+
 extension CommandLineController {
     func handleSettings(_ request: ControlRequest) throws -> ControlValue {
         switch request.command {
@@ -9,10 +13,18 @@ extension CommandLineController {
             try request.validateArguments(request.command == "settings.set" ? ["key", "value"] : ["key"])
             let key = try request.string("key", required: request.command == "settings.set")
             let keys = try key.map { [try SettingKey($0)] } ?? SettingKey.allCases
-            if request.command == "settings.set" {
-                try AppSettings.set(keys[0], value: request.string("value", required: true)!)
-            } else if request.command == "settings.reset" {
-                for key in keys { UserDefaults.standard.removeObject(forKey: key.defaultsKey) }
+            do {
+                if request.command == "settings.set" {
+                    try AppSettings.set(keys[0], value: request.string("value", required: true)!)
+                } else if request.command == "settings.reset" {
+                    try AppSettings.update { preferences in
+                        for key in keys { key.reset(in: &preferences) }
+                    }
+                } else {
+                    try? AppSettings.reload()
+                }
+            } catch let error as ConfigurationFailure {
+                throw configurationFailure(error)
             }
             return .object(Dictionary(uniqueKeysWithValues: keys.map { ($0.rawValue, AppSettings.value($0)) }))
         case "settings.permission":
@@ -34,39 +46,54 @@ extension SettingKey {
         }
         self = key
     }
-    var defaultsKey: String {
+    func reset(in preferences: inout RemoraPreferences) {
         switch self {
-        case .captureSystemShortcuts: SystemShortcutCapture.enabledKey
-        case .showAgentPointer: AppSettings.showAgentPointerKey
-        case .showPointerInRecordings: AppSettings.showPointerInRecordingsKey
-        case .showKeyPresses: AppSettings.showKeyPressesKey
-        case .keyPressSize: AppSettings.keyPressSizeKey
-        case .saveLocation: AppSettings.saveLocationKey
+        case .captureSystemShortcuts: preferences.captureSystemShortcuts = nil
+        case .showAgentPointer: preferences.showAgentPointer = nil
+        case .showPointerInRecordings: preferences.showPointerInRecordings = nil
+        case .showKeyPresses: preferences.showKeyPresses = nil
+        case .keyPressSize: preferences.keyPressSize = nil
+        case .saveLocation: preferences.saveLocation = nil
         }
     }
 }
 
 extension AppSettings {
     static func value(_ key: SettingKey) -> ControlValue {
-        if key == .saveLocation { return .string(UserDefaults.standard.string(forKey: key.defaultsKey) ?? "") }
-        if key == .keyPressSize { return .number(keyPressSize) }
-        return .bool(UserDefaults.standard.object(forKey: key.defaultsKey) as? Bool ?? (key != .showKeyPresses))
+        switch key {
+        case .captureSystemShortcuts: .bool(captureSystemShortcuts)
+        case .showAgentPointer: .bool(showAgentPointer)
+        case .showPointerInRecordings: .bool(showPointerInRecordings)
+        case .showKeyPresses: .bool(showKeyPresses)
+        case .keyPressSize: .number(keyPressSize)
+        case .saveLocation: .string(saveLocation)
+        }
     }
 
     static func set(_ key: SettingKey, value: String) throws {
-        if key == .saveLocation {
-            guard value.isEmpty || (value.hasPrefix("/") && !value.utf8.contains(0)) else {
+        switch key {
+        case .saveLocation:
+            guard RemoraPreferences.isValidSaveLocation(value) else {
                 throw ControlFailure(.invalidArgument, "saveLocation must be an absolute folder path, or empty for the macOS screenshot location.")
             }
-            UserDefaults.standard.set(value, forKey: key.defaultsKey)
-        } else if key == .keyPressSize {
+            try update { $0.saveLocation = value }
+        case .keyPressSize:
             guard let size = Double(value), KeyPressPill.sizes.contains(size) else {
                 throw ControlFailure(.invalidArgument, "keyPressSize must be a number from 0.75 to 2, where 1 is the standard size.")
             }
-            UserDefaults.standard.set(size, forKey: key.defaultsKey)
-        } else {
+            try update { $0.keyPressSize = size }
+        default:
             guard value == "true" || value == "false" else { throw ControlFailure(.invalidArgument, "\(key.rawValue) must be true or false.") }
-            UserDefaults.standard.set(value == "true", forKey: key.defaultsKey)
+            let enabled = value == "true"
+            try update {
+                switch key {
+                case .captureSystemShortcuts: $0.captureSystemShortcuts = enabled
+                case .showAgentPointer: $0.showAgentPointer = enabled
+                case .showPointerInRecordings: $0.showPointerInRecordings = enabled
+                case .showKeyPresses: $0.showKeyPresses = enabled
+                case .keyPressSize, .saveLocation: break
+                }
+            }
         }
     }
 }

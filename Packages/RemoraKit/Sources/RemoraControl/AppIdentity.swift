@@ -23,5 +23,14 @@ public struct AppIdentity: Sendable {
     /// remora or remora-dev: the name of the command's link, the agent skill and the control socket's folder.
     public var commandName: String { name.lowercased().replacing(" ", with: "-") }
 
+    public var configurationDirectory: URL {
+        let path = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] ?? ""
+        let base =
+            path.hasPrefix("/") && !path.utf8.contains(0)
+            ? URL(filePath: path, directoryHint: .isDirectory)
+            : FileManager.default.homeDirectoryForCurrentUser.appending(path: ".config", directoryHint: .isDirectory)
+        return base.appending(path: commandName, directoryHint: .isDirectory)
+    }
+
     public var supportDirectory: URL { URL.applicationSupportDirectory.appending(path: name, directoryHint: .isDirectory) }
 }

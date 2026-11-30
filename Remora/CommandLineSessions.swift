@@ -251,6 +251,7 @@ extension CommandLineController {
             return .array(sessions.tabs.compactMap { sessions.session(for: $0.id).map(sessionInfo) })
         case "connect":
             try request.validateArguments(["connection", "background", "resolution", "noWait"])
+            try? sessions.reloadConnections()
             let connection = try resolveConnection(request.string("connection", required: true)!)
             let background = try request.flag("background")
             let noWait = try request.flag("noWait")
