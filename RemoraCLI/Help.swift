@@ -79,7 +79,7 @@ enum Help {
         Commands:
           connection   List, create, update, and remove connections.
           session      Start, show, list, and end sessions, and wait for their events.
-          control      Start and stop controlling a session.
+          control      Start, wait for, and stop control of a session.
           screenshot   Take a screenshot of a remote session.
           mouse        Move, click, scroll, and drag the remote pointer.
           keyboard     Send text and keys to a remote session.
@@ -182,8 +182,7 @@ enum Help {
           --domain <domain>                  Domain to send. RDP only.
           --password-stdin                   Read the password from stdin.
           --remember                         Save the answer for later sessions.
-          --event <event>                    connected, disconnected, frame, resumed, or
-                                             recording-finished.
+          --event <event>                    connected, disconnected, frame, or recording-finished.
           --after <frame>                    With --event frame, wait for a frame newer than this one.
           --keep-tab                         Disconnect and keep the tab open.
           --timeout <ms>                     Command deadline. (default: 10000; 45000 for start)
@@ -195,14 +194,16 @@ enum Help {
         End a session only when your `session start` returned "reused": false.
         """,
         "control": """
-        Start and stop controlling a session.
+        Start, wait for, and stop control of a session.
 
         Usage:
           remora control start  <connection-id> --client <name>
+          remora control wait   <control-id>
           remora control stop   <control-id>
 
         Subcommands:
           start    Take control of a session and get a control ID.
+          wait     Wait until the person at the Mac gives your control back.
           stop     Give control back to the person at the Mac.
 
         Arguments:
@@ -215,7 +216,7 @@ enum Help {
 
         While you hold control, the person at the Mac can only watch. They can step in:
           Take Over pauses you. Commands fail with kind "taken_over". Run
-          `remora session wait <connection-id> --event resumed`, then take a new screenshot.
+          `remora control wait <control-id>`, then take a new screenshot.
           Stop Agent Control ends your control. Commands fail with kind "stopped". End the
           task and leave the session open.
 

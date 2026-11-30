@@ -262,6 +262,10 @@ extension CommandLineController {
                 "control_id": .string(owner.id.uuidString), "connection_id": .string(session.connection.id.uuidString), "client": .string(owner.client),
                 "since": .string(owner.since.ISO8601Format()), "expires_at": .string(owner.expiresAt.ISO8601Format()),
             ])
+        case "control.wait":
+            try request.validateArguments(["control"])
+            let (session, control) = try resolveControl(request, for: .hold)
+            return try await waitForResume(session, control: control, deadline: deadline)
         case "control.stop":
             try request.validateArguments(["control"])
             let (session, _) = try resolveControl(request, for: .hold)
@@ -421,22 +425,32 @@ extension CommandLineController {
             } catch let failure as ControlFailure where failure.code == .timeout {
                 throw ControlFailure(.timeout, kind: "frame_timeout", "No new desktop frame arrived before the deadline.")
             }
-        case "resumed":
-            try await waitFor(session, id: id, until: deadline, disconnected: true) {
-                let control = session.control
-                if control.state == .active, control.owner != nil, !control.isTransferring { return true }
-                if control.state == .paused || control.isTransferring { return false }
-                let kind = control.lastChange.map(\.event.rawValue) ?? "unknown"
-                throw ControlFailure(
-                    .controlNotFound, kind: ["released", "stopped", "expired", "reconnected"].contains(kind) ? kind : "unknown",
-                    "No client holds control of this session to resume.")
-            }
         case "recording-finished":
             return try await waitForRecording(session, deadline: deadline)
         default:
-            throw ControlFailure(.invalidArgs, "--event must be connected, disconnected, frame, resumed, or recording-finished.")
+            throw ControlFailure(.invalidArgs, "--event must be connected, disconnected, frame, or recording-finished.")
         }
         return .object(["session": sessionInfo(session)])
+    }
+
+    /// Waits until `control` may act again. It succeeds at once while nobody holds the session from it,
+    /// and fails with the reason when its control ends, including across a reconnect.
+    private func waitForResume(_ session: SessionViewController, control: UUID, deadline: TimeInterval) async throws -> ControlValue {
+        while true {
+            guard sessions.session(for: session.connection.id) === session else {
+                throw ControlFailure(.sessionNotFound, kind: "session_ended", "The session's tab closed while waiting.")
+            }
+            if let refusal = session.control.refusal(for: control) { throw session.failure(refusal) }
+            if session.control.state == .active, !session.control.isTransferring {
+                return .object(["connection_id": .string(session.connection.id.uuidString), "control": controlInfo(session.control)])
+            }
+            guard ProcessInfo.processInfo.systemUptime < deadline else {
+                throw ControlFailure(.timeout, kind: "not_resumed", "The person at the Mac has not given control back yet.")
+            }
+            do { try await Task.sleep(for: .seconds(min(0.025, max(0, deadline - ProcessInfo.processInfo.systemUptime)))) } catch {
+                throw ControlFailure.interrupted
+            }
+        }
     }
 
     private func focus(_ session: SessionViewController, control: UUID, _ request: ControlRequest, deadline: TimeInterval) async throws -> ControlValue {

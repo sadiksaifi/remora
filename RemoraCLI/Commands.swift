@@ -169,7 +169,7 @@ struct SessionCommand: GroupCommand {
 
 struct ControlCommand: GroupCommand {
     static let configuration = CommandConfiguration(
-        commandName: "control", abstract: "Start and stop controlling a session.", subcommands: [Start.self, Stop.self])
+        commandName: "control", abstract: "Start, wait for, and stop control of a session.", subcommands: [Start.self, Wait.self, Stop.self])
 
     struct Start: AsyncParsableCommand, WireCommand {
         static let configuration = CommandConfiguration(abstract: "Take control of a session and get a control ID.")
@@ -180,6 +180,13 @@ struct ControlCommand: GroupCommand {
         @MainActor func run() async throws {
             try await send(["connection": .string(connection), "client": .string(client)], options: options, effect: .local)
         }
+    }
+    struct Wait: AsyncParsableCommand, WireCommand {
+        static let configuration = CommandConfiguration(abstract: "Wait until the person at the Mac gives your control back.")
+        static let wireName = "control.wait"
+        @OptionGroup var options: AppOptions
+        @Argument(help: id("control-id")) var control: String
+        @MainActor func run() async throws { try await send(["control": .string(control)], options: options, effect: .none) }
     }
     struct Stop: AsyncParsableCommand, WireCommand {
         static let configuration = CommandConfiguration(abstract: "Give control back to the person at the Mac.")
