@@ -6,7 +6,7 @@ import Foundation
 public struct SessionControl: Sendable {
     /// idle: nobody holds control. active: a client holds control. paused: the person took over. stopped: the person stopped agent control.
     public enum State: String, Sendable { case idle, active, paused, stopped }
-    public enum EndReason: String, Sendable { case released, stopped, expired, reconnected }
+    public enum EndReason: String, Sendable { case released, stopped, expired, disconnected }
     public enum Refusal: Error, Equatable {
         case userActive, agentStopped, observationRequired, inputBusy, held, unknown
         case ended(EndReason)
@@ -16,7 +16,7 @@ public struct SessionControl: Sendable {
     public enum Handover: Sendable { case takeOver, stop, release, expire }
     public enum Source: String, Sendable { case app, cli }
     public enum Event: String, Sendable {
-        case started, resumed, stopped, released, expired, reconnected
+        case started, resumed, stopped, released, expired, disconnected
         case takenOver = "taken_over"
     }
     public struct Owner: Sendable, Equatable {
@@ -190,8 +190,8 @@ public struct SessionControl: Sendable {
         if let handover { state = handover } else if state == .active { state = .idle }
         handover = nil
         if owner != nil {
-            endOwner(.reconnected)
-            lastChange = Change(event: .reconnected, source: .app, at: now)
+            endOwner(.disconnected)
+            lastChange = Change(event: .disconnected, source: .app, at: now)
         }
     }
 

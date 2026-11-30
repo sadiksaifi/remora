@@ -223,7 +223,7 @@ enum Help {
           task and leave the session open.
 
         Every command with your control ID renews it. Control ends when the session
-        reconnects, or 10 minutes after your last command.
+        disconnects, or 10 minutes after your last command.
         """,
         "screenshot": """
         Take a screenshot of a remote session.

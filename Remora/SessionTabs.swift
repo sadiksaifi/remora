@@ -94,7 +94,7 @@ final class SessionTabs {
             if existing.state.isLive, !connection.hasSameAccount(as: existing.attemptConnection) {
                 throw ControlFailure(
                     .actionFailed, kind: "session_exists", "This profile has an active session for a different account.",
-                    suggestion: "End the existing session before connecting to the edited profile.")
+                    suggestion: "End the existing session before connecting to the edited profile.", disposition: .notDelivered)
             }
             if shouldSelect { select(id) }
             guard !existing.state.isLive else { return false }

@@ -336,7 +336,7 @@ extension CommandLineController {
                 resolution != (existing.attemptResolution ?? existing.attemptConnection.resolution)
             {
                 throw ControlFailure(
-                    .actionFailed, kind: "session_exists", "The open session uses a different resolution.")
+                    .actionFailed, kind: "session_exists", "The open session uses a different resolution.", disposition: .notDelivered)
             }
             // Starting an ended session again is input in all but name, so the person's take over or stop binds it too.
             if let existing = sessions.session(for: connection.id), !existing.state.isLive { try existing.checkUserHold() }

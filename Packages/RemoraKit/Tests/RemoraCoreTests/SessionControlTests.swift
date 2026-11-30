@@ -141,8 +141,8 @@ private func held(_ client: String = "codex") throws -> (SessionControl, Session
     #expect(paused.state == .paused)
     #expect(!paused.isTransferring)
     #expect(paused.owner == nil)
-    #expect(paused.lastChange?.event == .reconnected)
-    #expect(throws: SessionControl.Refusal.ended(.reconnected)) { try paused.checkInput(pausedOwner.id) }
+    #expect(paused.lastChange?.event == .disconnected)
+    #expect(throws: SessionControl.Refusal.ended(.disconnected)) { try paused.checkInput(pausedOwner.id) }
     var (stopped, _) = try held()
     stopped.beginHandover(.stop, frame: 2, now: start)
     stopped.ended(now: start)

@@ -327,7 +327,7 @@ struct KeyboardCommand: GroupCommand {
         @Flag var stdin = false
         @MainActor func run() async throws {
             let deadline = try deadline(options, default: 60_000)
-            guard (text == nil) == stdin else { throw ControlFailure(.invalidArgs, "Give the text as an argument or with --stdin, not both.") }
+            guard (text == nil) == stdin else { throw ControlFailure(.invalidArgs, "Give the text either as an argument or with --stdin.") }
             let value: String
             if let text { value = text } else { value = try await readPipedText(until: deadline) }
             try await send(
@@ -372,7 +372,7 @@ struct ClipboardCommand: GroupCommand {
         @Flag var stdin = false
         @MainActor func run() async throws {
             let deadline = try deadline(options)
-            guard (text == nil) == stdin else { throw ControlFailure(.invalidArgs, "Give the text as an argument or with --stdin, not both.") }
+            guard (text == nil) == stdin else { throw ControlFailure(.invalidArgs, "Give the text either as an argument or with --stdin.") }
             let value: String
             if let text { value = text } else { value = try await readPipedText(until: deadline) }
             try await send(

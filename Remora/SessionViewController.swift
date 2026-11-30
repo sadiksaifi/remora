@@ -688,7 +688,7 @@ final class SessionViewController: NSViewController {
             let previous = self.state
             if case .reconnecting = state, previous == .connected {
                 attemptID = UUID()
-                // A reconnect ends command-line control. The person's take over or stop survives.
+                // A disconnect ends command-line control. The person's take over or stop survives.
                 endAgentControl()
             }
             self.state = state
@@ -1108,7 +1108,7 @@ extension SessionViewController {
         case .released: "This control was stopped."
         case .stopped: "The user stopped agent control of this session."
         case .expired: "This control expired after 10 minutes without a command."
-        case .reconnected: "The session connected again, which ended this control."
+        case .disconnected: "The session disconnected, which ended this control."
         }
     }
 
