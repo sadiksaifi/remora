@@ -80,7 +80,7 @@ struct VNCInputState {
 
     mutating func apply(_ event: AgentInputEvent, source: InputSource, wire: any VNCInputTransport) -> Bool {
         switch event {
-        case .key(let physical, let down):
+        case .key(let physical, let down, _):
             guard let mapped = VNCKey(physical: physical) else { return false }
             return key(physical.scancode, mapped: mapped, down: down, source: source, wire: wire)
         case .pointer(let point, let held):

@@ -88,9 +88,12 @@ extension CommandLineController {
             !session.capture.recordingState.isWriting || session.capture.recordingURL != current
         }
         if let next = session.capture.recordingURL, next != current {
-            // The next recording already started, so the state now describes it. The one this wait followed finished at its path.
+            // The next recording already started, so the state now describes it. Only a saved file proves the followed one finished.
+            guard let current, session.capture.lastSavedURL == current else {
+                throw ControlFailure(.actionFailed, kind: "capture_failed", "The recording did not finish saving.")
+            }
             return .object([
-                "recording": .object(["state": .string("idle"), "path": current.map { .string($0.path) } ?? .null, "elapsed_ms": .null, "error": .null])
+                "recording": .object(["state": .string("idle"), "path": .string(current.path), "elapsed_ms": .null, "error": .null])
             ])
         }
         if case .failure(let failure) = session.capture.lastRecordingResult { throw Self.failure(failure) }
@@ -100,7 +103,8 @@ extension CommandLineController {
     /// Captures the selected display and records a receipt that maps its pixels back to the remote desktop.
     /// With `after`, it waits for a frame newer than that revision and falls back to the current frame at the deadline.
     func screenshot(
-        _ session: SessionViewController, output: String?, region: String?, maxSize: String?, deadline: TimeInterval, after: Int? = nil
+        _ session: SessionViewController, output: String?, region: String?, maxSize: String?, deadline: TimeInterval, after: Int? = nil,
+        geometry pinned: Int? = nil
     ) async throws -> ControlValue {
         let id = session.attemptID
         let region = try region.map { text -> ScreenshotRegion in
@@ -125,7 +129,8 @@ extension CommandLineController {
             }
         }
         let baseline = session.captureFrameBaseline
-        let geometryRevision = session.inputGeometryRevision
+        // An after-action capture keeps the geometry of its input. A take over or display switch since then changes it.
+        let geometryRevision = pinned ?? session.inputGeometryRevision
         try requireDisplayReady(session)
         let displays = session.inputBackend?.displays
         let (png, geometry, revision) = try await session.capture.screenshot(region: region, maxSize: maxSize)

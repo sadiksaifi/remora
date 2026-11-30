@@ -53,15 +53,25 @@ private func held(_ client: String = "codex") throws -> (SessionControl, Session
     control.record(.key)
     control.record(.scroll)
     control.observed()  // A screenshot during the pause cannot satisfy Resume.
-    let summary = control.resume(frame: 11, now: start.addingTimeInterval(900))
+    let summary = control.resume(frame: 11, now: start.addingTimeInterval(300))
     #expect(summary?.counts == .init(clicks: 1, keys: 1, scrolls: 1))
     #expect(summary?.screenChanged == true)
     #expect(control.state == .active)
-    #expect(control.lastChange == .init(event: .resumed, source: .app, at: start.addingTimeInterval(900)))
+    #expect(control.lastChange == .init(event: .resumed, source: .app, at: start.addingTimeInterval(300)))
     #expect(throws: SessionControl.Refusal.observationRequired) { try control.checkInput(owner.id) }
     control.observed()
     try control.checkInput(owner.id)
-    #expect(control.owner?.expiresAt == start.addingTimeInterval(1_500))
+    #expect(control.owner?.expiresAt == start.addingTimeInterval(600))
+}
+
+@Test func resumeAfterTheLeaseRanOutFreesTheSession() throws {
+    var (control, owner) = try held()
+    control.beginHandover(.takeOver, frame: 1, now: start)
+    control.completeHandover()
+    _ = control.resume(frame: 1, now: start.addingTimeInterval(600))
+    #expect(control.state == .idle)
+    #expect(control.owner == nil)
+    #expect(throws: SessionControl.Refusal.ended(.expired)) { try control.checkInput(owner.id) }
 }
 
 @Test func stopEndsTheHolderAndResumeFreesTheSession() throws {

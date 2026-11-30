@@ -19,7 +19,7 @@ struct ApplicationClient {
             throw ControlFailure(.timeout, "The deadline passed before \(AppIdentity.current.name) was ready.", disposition: .notDelivered)
         }
         let request = ControlRequest(command: command, timeout: seconds, arguments: arguments)
-        return try await client.request(request, timeout: seconds + 1, isMutation: isMutation)
+        return try await client.request(request, timeout: seconds, isMutation: isMutation, replyGrace: 1)
     }
 
     /// Opens the app when it is not running and waits for its control listener. An app that speaks another protocol version fails here,

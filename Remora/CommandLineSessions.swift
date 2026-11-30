@@ -164,7 +164,8 @@ extension CommandLineController {
         while true {
             try requireSameAttempt(session, id)
             if try predicate() { return }
-            try requireNoChallenge(session)
+            // A wait for the end of the session, or of its recording, outlives a challenge, which the disconnect cancels.
+            if !disconnected { try requireNoChallenge(session) }
             if !disconnected, case .disconnected(let reason) = session.state {
                 throw ControlFailure(.actionFailed, kind: "connection_failed", reason?.description ?? "The session disconnected.")
             }

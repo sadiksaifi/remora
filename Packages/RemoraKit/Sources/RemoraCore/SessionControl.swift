@@ -164,11 +164,12 @@ public struct SessionControl: Sendable {
         lastResume = summary
         resumeRevision += 1
         lastChange = Change(event: .resumed, source: .app, at: now)
-        if state == .paused, owner != nil {
+        // Resume keeps the holder's expiry, so a holder that went quiet during the take over gets no more time.
+        if state == .paused, let owner, now < owner.expiresAt {
             state = .active
-            owner?.expiresAt = now.addingTimeInterval(Self.lease)
             observationRequired = true
         } else {
+            if owner != nil { endOwner(.expired) }
             state = .idle
         }
         return summary

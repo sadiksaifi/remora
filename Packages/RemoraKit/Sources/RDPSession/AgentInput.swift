@@ -21,7 +21,7 @@ final class RDPAgentInputRequest: AgentInputRequest {
         try Task.checkCancellation()
         var wire = RMRDPAgentEvent()
         switch event {
-        case .key(let key, let down):
+        case .key(let key, let down, _):
             wire.kind = RMRDP_AGENT_SCAN
             wire.scancode = key.scancode
             wire.down = down
@@ -50,7 +50,7 @@ final class RDPAgentInputRequest: AgentInputRequest {
             case 1:
                 let feedback: SessionInputFeedback?
                 switch event {
-                case .key(let key, let down): feedback = .key(scancode: key.scancode, down: down)
+                case .key(let key, let down, let secret): feedback = secret ? nil : .key(scancode: key.scancode, down: down)
                 case .pointer(let point, let buttons): feedback = .pointer(point, buttons)
                 case .unicode(let scalar, let secret): feedback = secret ? nil : .text(String(scalar))
                 case .pause: feedback = .key(scancode: 0x146, down: true)

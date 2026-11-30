@@ -24,7 +24,8 @@ public struct ControlClient: Sendable {
 
     /// A failure before the request reached the app is not delivered. After that, a lost reply, timeout or cancel leaves a mutation's
     /// outcome uncertain.
-    public func request(_ request: ControlRequest, timeout: Double, isMutation: Bool = true) async throws -> ControlResponse {
+    /// Connecting and sending must finish within `timeout`. The reply may take `replyGrace` longer, for an app that answers at its own deadline.
+    public func request(_ request: ControlRequest, timeout: Double, isMutation: Bool = true, replyGrace: Double = 0) async throws -> ControlResponse {
         let connection = NWConnection(to: .unix(path: endpoint.path), using: .tcp)
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
         var submitted = false
@@ -37,7 +38,7 @@ public struct ControlClient: Sendable {
             }
             submitted = true
             try await send(data, on: connection, timeout: remaining(deadline))
-            let line = try await readLine(on: connection, timeout: remaining(deadline))
+            let line = try await readLine(on: connection, timeout: remaining(deadline) + replyGrace)
             do { return try JSONDecoder().decode(ControlResponse.self, from: line) } catch {
                 throw ControlFailure(
                     .internal, kind: "bad_reply", "The app replied in a format this command cannot read.",

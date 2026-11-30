@@ -179,7 +179,7 @@ extension CommandLineController {
             do {
                 try session.checkControl(control, for: .hold)
                 result["after_action"] = try await screenshot(
-                    session, output: nil, region: nil, maxSize: maxSize, deadline: start + timeout, after: frameBefore)
+                    session, output: nil, region: nil, maxSize: maxSize, deadline: start + timeout, after: frameBefore, geometry: geometryRevision)
             } catch let failure as ControlFailure {
                 result["after_action"] = .object(["error": .object(["code": .string(failure.code.rawValue), "message": .string(failure.message)])])
             } catch let failure as CaptureFailure {
@@ -280,8 +280,8 @@ private struct InputPlan {
             for character in text {
                 switch character {
                 case "\n", "\r", "\r\n":
-                    event(.key(enter, down: true))
-                    event(.key(enter, down: false))
+                    event(.key(enter, down: true, secret: secret))
+                    event(.key(enter, down: false, secret: secret))
                     delay(5)
                 default:
                     guard capabilities.contains(.unicode) else {

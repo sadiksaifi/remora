@@ -26,8 +26,8 @@ extension CommandLineController {
             try requireConnected(session)
             if let control { try session.checkControl(control, for: .change) }
             if let text, session.remoteClipboard.status != .notReady {
-                // The marker stays until another secret replaces it, so no later read returns this text, even before a clear lands.
-                if try request.flag("secret"), !text.isEmpty { session.secretClipboardText = text }
+                // Each secret stays masked until eight newer ones replace it, so no read returns it while it may still be offered or copied back.
+                if try request.flag("secret"), !text.isEmpty { session.secretClipboardTexts = Array((session.secretClipboardTexts + [text]).suffix(8)) }
                 let before = session.remoteClipboard.status
                 // An empty offer clears an RDP or VNC clipboard, and Apple Screen Sharing clears the Mac's pasteboard.
                 try session.offerClipboardText(text)
@@ -41,8 +41,8 @@ extension CommandLineController {
                     throw ControlFailure(.actionNotSupported, "The remote clipboard does not offer text.")
                 }
                 let received = if case .received = session.remoteClipboard.status { true } else { false }
-                // Secret text stays out of every envelope, including a later read of the offer.
-                let secret = !received && value == session.secretClipboardText
+                // Secret text stays out of every envelope, including a later read of the offer or a copy the remote sends back.
+                let secret = session.secretClipboardTexts.contains(value)
                 return .object(["text": secret ? .null : .string(value), "source": .string(received ? "received" : "offered")])
             case .unavailable: throw ControlFailure(.actionNotSupported, "The remote clipboard does not offer text.")
             case .failed: throw ControlFailure(.actionFailed, kind: "backend_failed", "The remote clipboard transfer failed.")
@@ -67,7 +67,8 @@ extension CommandLineController {
         do {
             while true {
                 switch session.remoteClipboard.status {
-                case .offered(let flavors) where text.isEmpty || RemoteClipboard.plainText(in: flavors) == text: return
+                // The remote sees the requested text only once the offer holds it. An empty offer can carry no text flavor at all.
+                case .offered(let flavors) where (RemoteClipboard.plainText(in: flavors) ?? "") == text: return
                 case .failed where before != .failed:
                     throw ControlFailure(
                         .actionFailed, kind: "backend_failed", "The remote clipboard could not take this text.", disposition: .notDelivered)

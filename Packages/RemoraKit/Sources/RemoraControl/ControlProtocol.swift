@@ -150,7 +150,8 @@ public struct ControlFailure: Error, Codable, Sendable, Equatable, LocalizedErro
         "ACTION_FAILED/credential_failed": "Check the connection with `remora connection get <connection-id>` before you retry the password change.",
         "ACTION_NOT_SUPPORTED": "Reach the goal another way.",
         "POLICY_DENIED": "Ask the user how to continue.",
-        "POLICY_DENIED/taken_over": "Run `remora control wait <control-id>`, then take a new screenshot.",
+        "POLICY_DENIED/taken_over":
+            "If you hold control, run `remora control wait <control-id>`, then take a new screenshot. Otherwise ask the user to press Resume before you run `remora control start` again.",
         "POLICY_DENIED/stopped": "End the task and leave the session open. Only the user can resume agent control, in Remora.",
         "POLICY_DENIED/blocked_combo": "Ask the user first. If they agree, send it again with --force.",
         "APP_UNRESPONSIVE": "Open Remora and check its launch error.",
