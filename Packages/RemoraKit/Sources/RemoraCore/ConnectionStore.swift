@@ -22,9 +22,9 @@ public final class ConnectionStore {
     private var document = ConnectionDocument()
     private var revision: ConfigurationFile<ConnectionDocument>.Revision?
 
-    public init(fileURL: URL, schema: String, legacyURL: URL, stateURL: URL) throws {
-        file = ConfigurationFile(url: fileURL)
-        self.schema = schema
+    public init(fileURL: URL, schema: ConfigurationSchema, legacyURL: URL, stateURL: URL) throws {
+        file = ConfigurationFile(url: fileURL, schema: schema)
+        self.schema = schema.reference
         self.legacyURL = legacyURL
         stateFile = ConfigurationFile(url: stateURL)
         let initialState = try stateFile.read()

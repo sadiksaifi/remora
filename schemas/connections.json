@@ -31,7 +31,9 @@
       "type": "string",
       "description": "Stable ID that Remora uses to look up the saved password in Keychain.",
       "format": "uuid",
-      "pattern": "^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$"
+      "pattern": "^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$",
+      "minLength": 36,
+      "maxLength": 36
     },
     "name": {
       "type": "string",
@@ -41,7 +43,9 @@
       "type": "string",
       "description": "Hostname or IP address.",
       "minLength": 1,
-      "pattern": "^[^\\s/]+$"
+      "not": {
+        "pattern": "[\\s/]"
+      }
     },
     "port": {
       "type": "integer",

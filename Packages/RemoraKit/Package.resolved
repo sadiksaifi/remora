@@ -1,6 +1,15 @@
 {
-  "originHash" : "f152f04fa32452d57a3cc7567c5dda0f7f54d893601684ce5d980665f2cb56e5",
+  "originHash" : "2e9f5596eb47bea70d7e6922921a188d1afe64cec61a1ba77ccc937077638425",
   "pins" : [
+    {
+      "identity" : "corvus-json-schema-swift",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/corvus-dotnet/corvus-json-schema-swift.git",
+      "state" : {
+        "revision" : "106114999af9eb922792661a2e5541eae931e3aa",
+        "version" : "0.1.3"
+      }
+    },
     {
       "identity" : "keychainaccess",
       "kind" : "remoteSourceControl",

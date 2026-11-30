@@ -21,13 +21,15 @@ enum AppSettings {
     static var saveLocation: String { values.saveLocation ?? "" }
     static var saveFolder: URL? { saveLocation.isEmpty ? nil : URL(filePath: saveLocation, directoryHint: .isDirectory) }
 
-    static func schema(for name: String) -> String {
+    static func schema(for name: String) -> ConfigurationSchema {
+        let source = Bundle.main.bundleURL.appending(path: "Contents/Resources/schemas/\(name).json")
         #if DEBUG
-        Bundle.main.resourceURL!.appending(path: "schemas/\(name).json").absoluteString
+        let reference = source.absoluteString
         #else
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        return "https://remora.peblon.com/schema-store/v\(version)/\(name).json"
+        let reference = "https://remora.peblon.com/schema-store/v\(version)/\(name).json"
         #endif
+        return ConfigurationSchema(contentsOf: source, reference: reference)
     }
 
     static func setUpdater(_ updater: SPUUpdater?) { self.updater = updater }

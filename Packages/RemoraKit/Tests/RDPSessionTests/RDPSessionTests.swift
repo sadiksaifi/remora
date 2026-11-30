@@ -214,8 +214,9 @@ private final class DesktopSink: FrameSink, @unchecked Sendable {
 @Test @MainActor func onlyASessionThatConnectsSetsTheLastConnectedDate() async throws {
     let connection = try Connection()
     defer { connection.close() }
+    let source = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../../../schemas/connections.json").standardizedFileURL
     let store = try ConnectionStore(
-        fileURL: connection.directory.appending(path: "connections.json"), schema: "example-schema",
+        fileURL: connection.directory.appending(path: "connections.json"), schema: ConfigurationSchema(contentsOf: source, reference: "example-schema"),
         legacyURL: connection.directory.appending(path: "legacy.json"), stateURL: connection.directory.appending(path: "connection-state.json"))
     let saved = RemoraCore.Connection(name: "Test", host: "127.0.0.1", username: "synthetic")
     try store.add(saved)

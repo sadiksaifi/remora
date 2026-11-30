@@ -15,7 +15,7 @@ struct DotfilesTests {
         let date = Date(timeIntervalSinceReferenceDate: 10)
         let original = Connection(id: id, name: "Mac", host: "mac.local", username: "alex", kind: .vnc, lastConnected: date)
         try JSONEncoder().encode([original]).write(to: legacy)
-        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let store = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         #expect(store.connections == [original])
         #expect(store.permitsSavedPassword(for: original))
         #expect(try String(contentsOf: file, encoding: .utf8).hasPrefix("{\n  \"$schema\""))
@@ -46,7 +46,7 @@ struct DotfilesTests {
         let file = root.appending(path: "connections.json")
         let legacy = root.appending(path: "legacy.json")
         let state = root.appending(path: "history.json")
-        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let store = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         let vnc = Connection(
             name: "Lab", host: "lab.local", username: "", kind: .vnc, resolution: .fixed(width: 1600, height: 900))
         try store.add(vnc)
@@ -56,7 +56,7 @@ struct DotfilesTests {
         #expect(profiles.first?["resolution"] == nil)
         #expect(document["$schema"] as? String == "example-schema")
 
-        let restarted = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let restarted = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         #expect(restarted.connections == [vnc])
     }
 
@@ -72,7 +72,7 @@ struct DotfilesTests {
         let file = link.appending(path: "settings.json")
         try Data(#"{"keyPressSize":1, "showKeyPresses":false}"#.utf8).write(to: target)
         try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: "../managed.json")
-        let store = PreferencesStore(fileURL: file, schema: "example-schema")
+        let store = PreferencesStore(fileURL: file, schema: schema("settings"))
         try store.reload()
         try store.update { $0.showAgentPointer = false }
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file.path) == "../managed.json")
@@ -83,13 +83,34 @@ struct DotfilesTests {
         #expect(json["saveLocation"] == nil)
     }
 
+    @Test func settingsStoreUsesTheBundledSchemaBeforePublishingValues() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "settings.json")
+        try Data(#"{"$schema":"https://example.invalid/schema.json","showKeyPresses":true}"#.utf8).write(to: file)
+        let store = PreferencesStore(fileURL: file, schema: schema("settings"))
+        try store.reload()
+        #expect(store.values.showKeyPresses == true)
+
+        let invalid = Data(#"{"showKeyPresses":false,"keyPressSize":2.5}"#.utf8)
+        try invalid.write(to: file, options: .atomic)
+        do {
+            try store.reload()
+            Issue.record("Expected the bundled schema to reject the new value.")
+        } catch let error as ConfigurationFailure {
+            #expect(error.reason.contains("/keyPressSize"))
+        }
+        #expect(store.values.showKeyPresses == true)
+        #expect(try Data(contentsOf: file) == invalid)
+    }
+
     @Test func aPasswordReplacementCannotAuthorizeThePreviousPasswordAfterRestart() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appending(path: "connections.json")
         let legacy = root.appending(path: "legacy.json")
         let state = root.appending(path: "history.json")
-        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let store = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         var profile = Connection(name: "Lab", host: "old.local", username: "alex")
         try store.add(profile)
         #expect(store.permitsSavedPassword(for: profile))
@@ -97,7 +118,7 @@ struct DotfilesTests {
         try store.update(profile, replacingPassword: true)
 
         // The app can quit or Keychain can fail after the profile is saved.
-        let restarted = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let restarted = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         #expect(restarted.connections == [profile])
         #expect(!restarted.permitsSavedPassword(for: profile))
     }
@@ -109,7 +130,7 @@ struct DotfilesTests {
         let legacy = root.appending(path: "legacy.json")
         let state = root.appending(path: "history.json")
         func openStore() throws -> ConnectionStore {
-            try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+            try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
         }
 
         let store = try openStore()
@@ -149,12 +170,18 @@ struct DotfilesTests {
         let state = root.appending(path: "history.json")
         let damaged = Data("[{".utf8)
         try damaged.write(to: legacy)
-        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        let store = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
 
         let profile = Connection(name: "Lab", host: "lab.local", username: "")
         try store.add(profile)
         #expect(store.connections == [profile])
         #expect(try Data(contentsOf: legacy.appendingPathExtension("corrupt")) == damaged)
+    }
+
+    private func schema(_ name: String) -> ConfigurationSchema {
+        let file = URL(fileURLWithPath: #filePath)
+        let source = file.deletingLastPathComponent().appending(path: "../../../../schemas/\(name).json").standardizedFileURL
+        return ConfigurationSchema(contentsOf: source, reference: "example-schema")
     }
 
     private func temporaryDirectory() throws -> URL {

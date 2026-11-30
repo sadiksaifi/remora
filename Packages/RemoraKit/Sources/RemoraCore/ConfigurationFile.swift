@@ -17,6 +17,12 @@ struct ConfigurationFile<Document: Codable> {
     }
 
     let url: URL
+    private let schema: ConfigurationSchema?
+
+    init(url: URL, schema: ConfigurationSchema? = nil) {
+        self.url = url
+        self.schema = schema
+    }
 
     func read() throws -> Revision {
         try accessing {
@@ -30,7 +36,11 @@ struct ConfigurationFile<Document: Codable> {
     }
 
     func decode(_ data: Data) throws -> Document {
-        try accessing { try JSONDecoder().decode(Document.self, from: data) }
+        try accessing {
+            let document = try JSONDecoder().decode(Document.self, from: data)
+            try schema?.validate(data, in: url)
+            return document
+        }
     }
 
     func write(_ document: Document, replacing revision: Revision) throws -> Revision {
@@ -38,6 +48,7 @@ struct ConfigurationFile<Document: Codable> {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             let data = try encoder.encode(document) + Data([10])
+            try schema?.validate(data, in: url)
             let folder = revision.target.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             guard try read() == revision else {
@@ -116,31 +127,4 @@ struct ConfigurationFile<Document: Codable> {
             throw ConfigurationFailure(url: url, reason: error.localizedDescription)
         }
     }
-}
-
-extension Decoder {
-    func configurationFields<Key: CodingKey>(_ keys: Key.Type) throws -> KeyedDecodingContainer<Key> {
-        let raw = try container(keyedBy: ConfigurationKey.self)
-        if let unknown = raw.allKeys.first(where: { Key(stringValue: $0.stringValue) == nil }) {
-            throw DecodingError.dataCorruptedError(forKey: unknown, in: raw, debugDescription: "Unknown field.")
-        }
-        return try container(keyedBy: keys)
-    }
-}
-
-extension KeyedDecodingContainer {
-    func optional<Value: Decodable>(_ type: Value.Type, forKey key: Key) throws -> Value? {
-        try contains(key) ? decode(type, forKey: key) : nil
-    }
-
-    func invalid(_ key: Key, _ reason: String) -> DecodingError {
-        .dataCorruptedError(forKey: key, in: self, debugDescription: reason)
-    }
-}
-
-private struct ConfigurationKey: CodingKey {
-    let stringValue: String
-    var intValue: Int? { nil }
-    init(stringValue: String) { self.stringValue = stringValue }
-    init?(intValue: Int) { nil }
 }

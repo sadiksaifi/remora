@@ -15,12 +15,13 @@ struct ConnectionDocument: Codable {
     }
 
     init(from decoder: any Decoder) throws {
-        let fields = try decoder.configurationFields(CodingKeys.self)
-        schema = try fields.optional(String.self, forKey: .schema)
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        schema = try fields.decodeIfPresent(String.self, forKey: .schema)
         connections = try fields.decode([ConnectionProfile].self, forKey: .connections)
         var seen: Set<UUID> = []
         for (index, connection) in connections.enumerated() where !seen.insert(connection.id).inserted {
-            throw fields.invalid(.connections, "Entry \(index + 1) repeats ID \(connection.id.uuidString).")
+            throw DecodingError.dataCorruptedError(
+                forKey: .connections, in: fields, debugDescription: "Entry \(index + 1) repeats ID \(connection.id.uuidString).")
         }
     }
 }
@@ -57,28 +58,6 @@ struct ConnectionProfile: Codable {
         resolution = kind == .rdp ? override(connection.resolution, .fitToWindow, previous?.resolution?.value).map(ProfileResolution.init) : nil
         vncMode = kind == .vnc ? override(connection.vncMode, .standard, previous?.vncMode) : nil
     }
-
-    private enum CodingKeys: String, CodingKey { case id, kind, host, name, port, username, domain, resolution, vncMode }
-
-    init(from decoder: any Decoder) throws {
-        let fields = try decoder.configurationFields(CodingKeys.self)
-        id = try fields.decode(UUID.self, forKey: .id)
-        kind = try fields.decode(Connection.Kind.self, forKey: .kind)
-        host = try fields.decode(String.self, forKey: .host)
-        guard !host.isEmpty, !host.contains(where: \.isWhitespace), !host.contains("/") else {
-            throw fields.invalid(.host, "Use a hostname or IP address without spaces or slashes.")
-        }
-        name = try fields.optional(String.self, forKey: .name)
-        port = try fields.optional(Int.self, forKey: .port)
-        if let port, !(1...65535).contains(port) { throw fields.invalid(.port, "Use a port from 1 to 65535.") }
-        username = try fields.optional(String.self, forKey: .username)
-        if kind == .rdp, fields.contains(.vncMode) { throw fields.invalid(.vncMode, "Only VNC connections have a VNC mode.") }
-        if kind == .vnc, fields.contains(.resolution) { throw fields.invalid(.resolution, "Only RDP connections have a saved display resolution.") }
-        if kind == .vnc, fields.contains(.domain) { throw fields.invalid(.domain, "Only RDP connections have a domain.") }
-        domain = try fields.optional(String.self, forKey: .domain)
-        resolution = try fields.optional(ProfileResolution.self, forKey: .resolution)
-        vncMode = try fields.optional(VNCMode.self, forKey: .vncMode)
-    }
 }
 
 struct ProfileResolution: Codable {
@@ -96,14 +75,8 @@ struct ProfileResolution: Codable {
             }
             value = .fitToWindow
         } else {
-            let fields = try decoder.configurationFields(CodingKeys.self)
-            let width = try fields.decode(Int.self, forKey: .width)
-            let height = try fields.decode(Int.self, forKey: .height)
-            guard (200...8192).contains(width), width.isMultiple(of: 2) else {
-                throw fields.invalid(.width, "Use an even width from 200 to 8192.")
-            }
-            guard (200...8192).contains(height) else { throw fields.invalid(.height, "Use a height from 200 to 8192.") }
-            value = .fixed(width: width, height: height)
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            value = .fixed(width: try fields.decode(Int.self, forKey: .width), height: try fields.decode(Int.self, forKey: .height))
         }
     }
 

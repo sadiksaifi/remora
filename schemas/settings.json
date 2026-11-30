@@ -38,8 +38,18 @@
     "saveLocation": {
       "type": "string",
       "description": "Absolute folder for screenshots and recordings. An empty string uses the macOS screenshot location.",
-      "pattern": "^(?:$|/[^\\u0000]*$)",
-      "default": ""
+      "default": "",
+      "anyOf": [
+        {
+          "const": ""
+        },
+        {
+          "pattern": "^/",
+          "not": {
+            "pattern": "\\u0000"
+          }
+        }
+      ]
     },
     "updates": {
       "type": "object",
@@ -47,11 +57,11 @@
       "properties": {
         "checkAutomatically": {
           "type": "boolean",
-          "description": "Automatically check for Remora updates. Omit to use Sparkle\u2019s preference."
+          "description": "Automatically check for Remora updates. Omit to use Sparkle’s preference."
         },
         "installAutomatically": {
           "type": "boolean",
-          "description": "Automatically download and install Remora updates. Omit to use Sparkle\u2019s preference."
+          "description": "Automatically download and install Remora updates. Omit to use Sparkle’s preference."
         }
       }
     }

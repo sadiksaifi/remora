@@ -11,7 +11,8 @@ let package = Package(
         .library(name: "VNCSession", targets: ["VNCSession"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/kishikawakatsumi/KeychainAccess", from: "4.2.2")
+        .package(url: "https://github.com/kishikawakatsumi/KeychainAccess", from: "4.2.2"),
+        .package(url: "https://github.com/corvus-dotnet/corvus-json-schema-swift.git", exact: "0.1.3"),
     ],
     targets: [
         .binaryTarget(name: "LibVNCClient", path: "../../Vendor/build/LibVNCClient.xcframework"),
@@ -41,7 +42,10 @@ let package = Package(
         ),
         .target(
             name: "RemoraCore",
-            dependencies: [.product(name: "KeychainAccess", package: "KeychainAccess")]
+            dependencies: [
+                .product(name: "KeychainAccess", package: "KeychainAccess"),
+                .product(name: "CorvusJsonSchema", package: "corvus-json-schema-swift"),
+            ]
         ),
         // FreeRDP's CPU conversion of H.264 pictures, the reference for H264Renderer's tests.
         .target(name: "CFreeRDPReference", dependencies: ["FreeRDP"], path: "Tests/CFreeRDPReference"),
