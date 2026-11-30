@@ -48,6 +48,8 @@ final class SessionViewController: NSViewController {
     private(set) var attemptResolution: ConnectionResolution?
     /// `session end` is closing this tab, so nobody can take control of it.
     var isEnding = false
+    /// A `session start` began the current attempt. A new attempt from the app clears it.
+    var attemptStartedByCommandLine = false
     /// Recent `--stdin` texts from `clipboard set` and `keyboard text`, with each typed line. `clipboard get` never returns them, from
     /// either side, so a secret stays masked while it may still be offered or copied back.
     private(set) var secretTexts: [String] = []
@@ -81,6 +83,9 @@ final class SessionViewController: NSViewController {
     }
     private var renderer: FrameRenderer?
     private(set) var desktopSize: DesktopSize?
+    /// How many desktop sizes the server reported, including one equal to the current size, and the latest of them.
+    private(set) var desktopSizeReports = 0
+    private(set) var reportedDesktopSize: DesktopSize?
     var frameSize: DesktopSize? { renderer?.desktop.size }
     var supportsDynamicResize: Bool { session?.supportsDynamicResize == true }
     enum Prompt {
@@ -283,6 +288,9 @@ final class SessionViewController: NSViewController {
     private var rejectedCredentials: AttemptCredentials?
     /// True when this attempt left out the rejected password, so the session reports it as missing.
     private var attemptWithholdsRejectedPassword = false
+    /// The server rejected credentials for the saved account, and no edit has changed it since the attempt began.
+    /// A new attempt then leaves the rejected password out.
+    var remembersRejection: Bool { connection == attemptConnection && rejectedCredentials?.value(for: connection) != nil }
     /// The state the tab shows. Setup failures and teardown count as disconnected.
     private(set) var state: SessionState = .connecting {
         didSet {
@@ -555,6 +563,7 @@ final class SessionViewController: NSViewController {
         disconnect()
         inputOverlays.reset()
         attemptID = UUID()
+        attemptStartedByCommandLine = false
         attemptConnection = connection
         frameBaseline = 0
         retiredFrameRevision = 0
@@ -749,6 +758,8 @@ final class SessionViewController: NSViewController {
                 clipboardSync?.receiveRemoteItem(flavors)
             }
         case .desktopSizeChanged(let size, _):
+            desktopSizeReports += 1
+            reportedDesktopSize = size
             if desktopSize != size { inputGeometryRevision += 1 }
             desktopSize = size
             inputOverlays.setDesktopSize(CGSize(width: size.width, height: size.height))
