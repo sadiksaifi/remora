@@ -90,11 +90,16 @@ public struct SessionControl: Sendable {
         return owner
     }
 
-    /// Throws why `id` cannot send input now.
-    public func checkInput(_ id: UUID) throws {
-        guard owner?.id == id else { throw ended.last(where: { $0.id == id }).map { Refusal.ended($0.reason) } ?? Refusal.unknown }
+    /// Throws why `id` cannot change the session now, such as its clipboard or displays.
+    public func checkChange(_ id: UUID) throws {
+        if let refusal = refusal(for: id) { throw refusal }
         if handover == .paused || state == .paused { throw Refusal.userActive }
         if handover != nil { throw Refusal.inputBusy }
+    }
+
+    /// Throws why `id` cannot send input now. After Resume, input waits for a new screenshot.
+    public func checkInput(_ id: UUID) throws {
+        try checkChange(id)
         if observationRequired { throw Refusal.observationRequired }
     }
 

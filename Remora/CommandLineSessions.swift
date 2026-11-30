@@ -257,37 +257,42 @@ extension CommandLineController {
                 throw ControlFailure(.invalidArgs, "--client must be 1 to 64 characters without control characters.")
             }
             let session = try resolveSession(request)
-            let owner = try session.grantControl(client: client)
+            let owner = try await session.grantControl(client: client)
             return .object([
                 "control_id": .string(owner.id.uuidString), "connection_id": .string(session.connection.id.uuidString), "client": .string(owner.client),
                 "since": .string(owner.since.ISO8601Format()), "expires_at": .string(owner.expiresAt.ISO8601Format()),
             ])
         case "control.stop":
             try request.validateArguments(["control"])
-            let (session, _) = try resolveControl(request, input: false)
+            let (session, _) = try resolveControl(request, for: .hold)
             try await session.handoverAgentControl(.release)
             return .object(["connection_id": .string(session.connection.id.uuidString), "control": controlInfo(session.control)])
         case "session.end":
             try request.validateArguments(["control", "keep_tab"])
-            let (session, _) = try resolveControl(request, input: false)
-            if session.control.state == .paused { throw SessionViewController.takenOver }
+            let (session, _) = try resolveControl(request, for: .change)
             let keepTab = try request.flag("keep_tab")
             let id = session.attemptID
-            // Control stays with the caller until the disconnect ends it, so nobody else can take it mid-close.
+            // Nobody can take control from the disconnect until the tab closes or the recording finishes.
+            session.isEnding = true
+            defer { session.isEnding = false }
             session.disconnectSession()
-            try await waitFor(session, id: id, until: deadline, disconnected: true) { !session.state.isLive }
-            if case .failure(let failure) = await session.stopRecording() {
-                throw ControlFailure(.actionFailed, kind: "capture_failed", failure.localizedDescription, disposition: .deliveredUnverified)
+            do {
+                try await waitFor(session, id: id, until: deadline, disconnected: true) { !session.state.isLive }
+                if case .failure(let failure) = await session.stopRecording() {
+                    throw ControlFailure(.actionFailed, kind: "capture_failed", failure.localizedDescription)
+                }
+            } catch let failure as ControlFailure {
+                throw failure.disposition == nil ? failure.with(.deliveredUnverified) : failure
             }
             if !keepTab, sessions.session(for: session.connection.id) === session { sessions.close(session.connection.id) }
             return .object(["connection_id": .string(session.connection.id.uuidString), "tab_closed": .bool(!keepTab)])
         case "display.focus":
             try request.validateArguments(["control", "display"])
-            let (session, control) = try resolveControl(request, input: false)
+            let (session, control) = try resolveControl(request, for: .change)
             return try await focus(session, control: control, request, deadline: deadline)
         case "display.resize":
             try request.validateArguments(["control", "resolution"])
-            let (session, control) = try resolveControl(request, input: false)
+            let (session, control) = try resolveControl(request, for: .change)
             return try await resize(session, control: control, request, deadline: deadline)
         default:
             throw ControlFailure(.invalidArgs, kind: "unknown_command", "Unknown command '\(request.command)'.")
@@ -303,6 +308,7 @@ extension CommandLineController {
             throw ControlFailure(.connectionNotFound, "No connection has this ID.")
         }
         let reused: Bool
+        let acted: Bool
         let session: SessionViewController
         if let challenge = try request.string("challenge") {
             for flag in ["background", "no_wait"] where try request.flag(flag) {
@@ -312,6 +318,7 @@ extension CommandLineController {
             session = try resolveSession(request)
             try answer(session, challenge: challenge, request)
             reused = true
+            acted = true
         } else {
             for flag in ["trust_certificate", "username", "domain", "password", "remember"] where request.arguments[flag] != nil {
                 throw ControlFailure(.invalidArgs, "--\(flag.replacing("_", with: "-")) needs --challenge.")
@@ -328,6 +335,7 @@ extension CommandLineController {
             if let existing = sessions.session(for: connection.id), !existing.state.isLive { try existing.checkUserHold() }
             reused = !(try sessions.open(connection, select: !background, commandLine: true, resolution: resolution))
             session = sessions.session(for: connection.id)!
+            acted = !reused
             if !background { show() }
             if try request.flag("no_wait") { return .object(["session": sessionInfo(session), "reused": .bool(reused)]) }
         }
@@ -337,7 +345,10 @@ extension CommandLineController {
             try await waitForDesktop(session, id: session.attemptID, until: deadline)
             return .object(["session": sessionInfo(session), "reused": .bool(reused)])
         } catch let failure as ControlFailure {
-            throw failure.adding(["connection_id": .string(session.connection.id.uuidString), "reused": .bool(reused)])
+            // A failure after an answer or a new attempt, such as the next challenge, follows a change the server already saw.
+            throw (acted ? failure.with(.deliveredUnverified) : failure).adding([
+                "connection_id": .string(session.connection.id.uuidString), "reused": .bool(reused),
+            ])
         }
     }
 
@@ -429,7 +440,6 @@ extension CommandLineController {
     }
 
     private func focus(_ session: SessionViewController, control: UUID, _ request: ControlRequest, deadline: TimeInterval) async throws -> ControlValue {
-        if session.control.state == .paused { throw SessionViewController.takenOver }
         try requireConnected(session)
         guard let backend = session.inputBackend else {
             throw ControlFailure(.sessionNotReady, kind: "not_connected", "The session is not connected.", disposition: .notDelivered)
@@ -453,7 +463,7 @@ extension CommandLineController {
         }
         do {
             try await waitFor(session, id: id, until: deadline) {
-                try session.checkControl(control, input: false)
+                try session.checkControl(control, for: .hold)
                 let state = backend.displays
                 guard state.displays.contains(where: { $0.id == display }) else {
                     throw ControlFailure(.displayNotFound, "The display was disconnected during the switch.")
@@ -471,7 +481,6 @@ extension CommandLineController {
     }
 
     private func resize(_ session: SessionViewController, control: UUID, _ request: ControlRequest, deadline: TimeInterval) async throws -> ControlValue {
-        if session.control.state == .paused { throw SessionViewController.takenOver }
         try requireConnected(session)
         let resolution = try ControlResolution(request.string("resolution", required: true)!, allowFit: false)
         let width = resolution.width!
@@ -488,7 +497,7 @@ extension CommandLineController {
         defer { session.removeFrameDemand() }
         do {
             try await waitFor(session, id: id, until: deadline) {
-                try session.checkControl(control, input: false)
+                try session.checkControl(control, for: .hold)
                 if session.connection.kind == .vnc, session.isConnected, !session.supportsDynamicResize {
                     throw ControlFailure(.actionNotSupported, "The VNC server refused to resize the desktop.")
                 }

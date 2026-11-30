@@ -73,14 +73,13 @@ final class CommandLineController {
         return session
     }
 
-    /// The session that a control ID controls. It renews the control's lease, and with `input`,
-    /// checks that the holder may send input now.
-    func resolveControl(_ request: ControlRequest, input: Bool = true) throws -> (SessionViewController, UUID) {
+    /// The session that a control ID controls, checked for `use`. It renews the control's lease.
+    func resolveControl(_ request: ControlRequest, for use: SessionViewController.ControlUse) throws -> (SessionViewController, UUID) {
         let notFound = ControlFailure(.controlNotFound, kind: "unknown", "No session has this control ID.", disposition: .notDelivered)
         let id = try request.id("control", notFound: notFound)
         let open = sessions.tabs.compactMap { sessions.session(for: $0.id) }
         if let session = open.first(where: { $0.control.owner?.id == id || $0.control.refusal(for: id) != .unknown }) {
-            try session.checkControl(id, input: input)
+            try session.checkControl(id, for: use)
             return (session, id)
         }
         // An agent that passes its connection ID needs control first.

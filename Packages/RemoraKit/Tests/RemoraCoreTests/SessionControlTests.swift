@@ -170,3 +170,15 @@ private func held(_ client: String = "codex") throws -> (SessionControl, Session
     #expect(!stoppedAgain)
     #expect(paused.resume(frame: 6, now: start)?.counts.keys == 1)
 }
+
+@Test func changesWaitForTakeOverCleanupButNotForAnObservation() throws {
+    var (control, owner) = try held()
+    control.beginHandover(.takeOver, frame: 1, now: start)
+    #expect(control.state == .active)
+    #expect(throws: SessionControl.Refusal.userActive) { try control.checkChange(owner.id) }
+    control.completeHandover()
+    #expect(throws: SessionControl.Refusal.userActive) { try control.checkChange(owner.id) }
+    _ = control.resume(frame: 2, now: start)
+    try control.checkChange(owner.id)
+    #expect(throws: SessionControl.Refusal.observationRequired) { try control.checkInput(owner.id) }
+}

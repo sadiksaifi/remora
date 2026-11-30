@@ -94,17 +94,13 @@ extension CommandLineController {
     ) async throws -> ControlValue {
         let id = session.attemptID
         let region = try region.map { text -> ScreenshotRegion in
-            let values = try integers(text, separator: ",", count: 4)
+            let values = try Self.integers(text, separator: ",", count: 4)
             guard values[0] >= 0, values[1] >= 0, values[2] > 0, values[3] > 0 else {
                 throw ControlFailure(.invalidArgs, "--region takes x,y,w,h with x and y from 0 and positive w and h.")
             }
             return ScreenshotRegion(x: values[0], y: values[1], width: values[2], height: values[3])
         }
-        let maxSize = try maxSize.map { text -> DesktopSize in
-            let values = try integers(text.lowercased(), separator: "x", count: 2)
-            guard values.allSatisfy({ $0 > 0 }) else { throw ControlFailure(.invalidArgs, "--max-size takes positive WxH dimensions.") }
-            return DesktopSize(width: values[0], height: values[1])
-        }
+        let maxSize = try maxSize.map(Self.maxSize)
         session.addFrameDemand()
         defer { session.removeFrameDemand() }
         var newFrame = true
@@ -173,7 +169,13 @@ extension CommandLineController {
         for file in sorted.dropFirst(Self.retainedScreenshots) { try? FileManager.default.removeItem(at: file) }
     }
 
-    private func integers(_ text: String, separator: Character, count: Int) throws -> [Int] {
+    static func maxSize(_ text: String) throws -> DesktopSize {
+        let values = try integers(text.lowercased(), separator: "x", count: 2)
+        guard values.allSatisfy({ $0 > 0 }) else { throw ControlFailure(.invalidArgs, "--max-size takes positive WxH dimensions.") }
+        return DesktopSize(width: values[0], height: values[1])
+    }
+
+    private static func integers(_ text: String, separator: Character, count: Int) throws -> [Int] {
         let components = text.split(separator: separator, omittingEmptySubsequences: false)
         let values = components.compactMap { Int($0) }
         guard values.count == count, components.count == count else { throw ControlFailure(.invalidArgs, "Invalid pixel geometry '\(text)'.") }

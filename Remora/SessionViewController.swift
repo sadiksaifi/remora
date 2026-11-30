@@ -46,6 +46,10 @@ final class SessionViewController: NSViewController {
     /// The client that holds or last held control, for the capsule, tab and menus.
     private(set) var agentName = "\(AppIdentity.current.commandName) CLI"
     private(set) var attemptResolution: ConnectionResolution?
+    /// `session end` is closing this tab, so nobody can take control of it.
+    var isEnding = false
+    /// The text a `clipboard set --stdin` offered. `clipboard get` never returns it.
+    var secretClipboardText: String?
     private var commandLine = false
     /// Follows human control ownership, independently of who opened the tab.
     var allowsMacClipboardSync = true {
@@ -1030,8 +1034,20 @@ private final class SessionContainerView: NSView {
 extension SessionViewController {
     static let takenOver = ControlFailure(.policyDenied, kind: "taken_over", "The user has taken over this session.", disposition: .notDelivered)
 
-    /// Gives control to `client`, or throws why nobody else can take it now.
-    func grantControl(client: String) throws -> SessionControl.Owner {
+    /// What a command does with its control ID. Every use renews the lease.
+    enum ControlUse {
+        /// Stops control, or captures after input. Works while the person holds control.
+        case hold
+        /// Changes the session without input, such as its clipboard, displays, or connection.
+        case change
+        /// Sends input, which also waits for a screenshot after Resume.
+        case input
+    }
+
+    /// Gives control to `client`, or throws why nobody else can take it now. A lease that ran out ends first.
+    func grantControl(client: String) async throws -> SessionControl.Owner {
+        if control.isExpired(at: .now) { try await handoverAgentControl(.expire) }
+        if isEnding { throw failure(.inputBusy) }
         do {
             let owner = try control.grant(client: client, now: .now)
             agentName = client
@@ -1043,13 +1059,23 @@ extension SessionViewController {
         }
     }
 
-    /// Checks that `id` holds control, and renews its lease. With `input`, also checks that it may send input now.
-    func checkControl(_ id: UUID, input: Bool = true) throws {
+    /// Checks that `id` holds control for `use`, and renews its lease.
+    /// A lease past its end fails at once, even when the expiry timer fires late.
+    func checkControl(_ id: UUID, for use: ControlUse) throws {
+        if control.owner?.id == id, control.isExpired(at: .now) {
+            Task { try? await handoverAgentControl(.expire) }
+            throw failure(.ended(.expired))
+        }
         if let refusal = control.refusal(for: id) { throw failure(refusal) }
         control.renew(id, now: .now)
         armExpiry()
-        guard input else { return }
-        do { try control.checkInput(id) } catch let refusal as SessionControl.Refusal { throw failure(refusal) }
+        do {
+            switch use {
+            case .hold: break
+            case .change: try control.checkChange(id)
+            case .input: try control.checkInput(id)
+            }
+        } catch let refusal as SessionControl.Refusal { throw failure(refusal) }
     }
 
     func failure(_ refusal: SessionControl.Refusal) -> ControlFailure {

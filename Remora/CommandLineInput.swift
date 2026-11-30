@@ -18,7 +18,7 @@ extension CommandLineController {
         try request.validateArguments(allowed)
         let start = ProcessInfo.processInfo.systemUptime
         let timeout = request.timeout ?? 10
-        let (session, control) = try resolveControl(request)
+        let (session, control) = try resolveControl(request, for: .input)
         try requireConnected(session)
         guard let backend = session.inputBackend, let size = session.desktopSize else {
             throw ControlFailure(.sessionNotReady, kind: "not_connected", "The session is not connected.", disposition: .notDelivered)
@@ -43,6 +43,8 @@ extension CommandLineController {
         let wantsScreenshot = try request.flag("screenshot")
         let maxSize = try request.string("max_size")
         guard maxSize == nil || wantsScreenshot else { throw ControlFailure(.invalidArgs, "--max-size needs --screenshot.") }
+        // A bad --max-size fails before any input is sent.
+        _ = try maxSize.map(Self.maxSize)
         let geometryRevision = session.inputGeometryRevision
         let plan = try InputPlan(request, size: size, geometry: receipt?.geometry, capabilities: backend.inputCapabilities)
         guard let input = backend.beginAgentInput() else {
@@ -52,11 +54,16 @@ extension CommandLineController {
         session.agentInputCancellation = nil
         session.inputOverlays.setAgentCursorBusy(true)
         var finished = false
-        defer {
+        // The slot frees before any --screenshot capture, so a take over or stop never waits for a frame.
+        var released = false
+        func release() {
+            guard !released else { return }
+            released = true
             session.activeAgentInput = nil
             session.agentInputCancellation = nil
             session.inputOverlays.setAgentCursorBusy(false)
         }
+        defer { release() }
         let budget = min(60, timeout)
         let deadline = ContinuousClock.now.advanced(by: .seconds(budget))
         var submitted = 0
@@ -165,10 +172,11 @@ extension CommandLineController {
                 ? .deliveryUncertain : submitted > 0 || inFlight ? .deliveredUnverified : .notDelivered
             throw failure.with(disposition).adding(["submitted_events": .number(Double(submitted))])
         }
+        release()
         var result: [String: ControlValue] = ["submitted_events": .number(Double(submitted))]
         if wantsScreenshot {
             do {
-                try session.checkControl(control, input: false)
+                try session.checkControl(control, for: .hold)
                 result["after_action"] = try await screenshot(
                     session, output: nil, region: nil, maxSize: maxSize, deadline: start + timeout, after: frameBefore)
             } catch let failure as ControlFailure {
