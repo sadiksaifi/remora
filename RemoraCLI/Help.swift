@@ -191,8 +191,8 @@ enum Help {
 
         When the server presents a certificate or asks for credentials, `session start`
         fails with a challenge, and `session status` shows it. Ask the user before you
-        trust a certificate or send a password. A wrong password fails with a new challenge
-        whose reason is "rejected".
+        trust a certificate or send a password. A start or answer that waits fails after a
+        wrong password with a new challenge whose reason is "rejected".
 
         End a session only when your `session start` returned "reused": false. An answer to
         a challenge reports the same "reused" as the start that led to the challenge.

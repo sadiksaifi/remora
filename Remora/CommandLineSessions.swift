@@ -357,15 +357,18 @@ extension CommandLineController {
                 try await waitForDesktop(session, id: id, until: deadline)
                 return .object(["session": sessionInfo(session), "reused": .bool(reused)])
             } catch let failure as ControlFailure {
-                // A rejected password ends the attempt, and a VNC server closes the connection after one. A new attempt holds the
-                // rejected password back, so the server asks again and the caller gets a challenge with reason "rejected".
-                if !retried, failure.kind == "connection_failed", case .disconnected(.authenticationFailed?) = session.state,
-                    session.attemptID == id, sessions.session(for: session.connection.id) === session, (try? session.checkUserHold()) != nil
+                // A VNC server closes the connection after a rejected password, where RDP asks again within its retry budget.
+                // A new attempt holds the rejected password back, so the server asks again and the caller gets a challenge with
+                // reason "rejected". Only a call that started the attempt or answered its challenge retries, and only once.
+                if !retried, acted, session.attemptConnection.kind == .vnc, failure.kind == "connection_failed",
+                    case .disconnected(.authenticationFailed?) = session.state, session.attemptID == id, !session.isEnding,
+                    session.remembersRejection, sessions.session(for: session.connection.id) === session,
+                    (try? session.checkUserHold()) != nil
                 {
                     retried = true
-                    acted = true
                     let startedByCommandLine = session.attemptStartedByCommandLine
-                    session.reconnect()
+                    // start() keeps the attempt's resolution, which reconnect() would reset.
+                    session.start()
                     session.attemptStartedByCommandLine = startedByCommandLine
                     continue
                 }
@@ -529,6 +532,7 @@ extension CommandLineController {
         let id = session.attemptID
         let before = session.desktopSize
         let reports = session.desktopSizeReports
+        var differing: (report: Int, since: TimeInterval)?
         let requested = DesktopSize(width: width, height: height)
         func mismatch(_ current: DesktopSize) -> ControlFailure {
             ControlFailure(
@@ -557,11 +561,17 @@ extension CommandLineController {
                     if session.isConnected, !session.supportsDynamicResize {
                         throw ControlFailure(.actionNotSupported, "The VNC server refused to resize the desktop.", disposition: .notDelivered)
                     }
-                    // The first size a VNC server reports after the request is its decision. A TigerVNC scraping server
-                    // that lacks the mode reports the nearest one it has, without answering the request itself. That size
-                    // can be the current one, so no frame would ever settle the wait.
+                    // A TigerVNC scraping server that lacks the mode reports the nearest one it has, without answering the
+                    // request itself. That size can be the current one, so no frame would ever settle the wait. wayvnc
+                    // forwards the request and reports the old layout before the new one, so a size settles the request only
+                    // after it stands for two seconds.
                     if session.desktopSizeReports > reports, let reported = session.reportedDesktopSize, reported != requested {
-                        throw mismatch(reported)
+                        let now = ProcessInfo.processInfo.systemUptime
+                        if differing?.report != session.desktopSizeReports {
+                            differing = (session.desktopSizeReports, now)
+                        } else if let since = differing?.since, now - since >= 2 {
+                            throw mismatch(reported)
+                        }
                     }
                 }
                 guard session.hasFreshFrame, let current = session.desktopSize, current != before else { return false }

@@ -288,6 +288,9 @@ final class SessionViewController: NSViewController {
     private var rejectedCredentials: AttemptCredentials?
     /// True when this attempt left out the rejected password, so the session reports it as missing.
     private var attemptWithholdsRejectedPassword = false
+    /// The server rejected credentials for the saved account, and no edit has changed it since the attempt began.
+    /// A new attempt then leaves the rejected password out.
+    var remembersRejection: Bool { connection == attemptConnection && rejectedCredentials?.value(for: connection) != nil }
     /// The state the tab shows. Setup failures and teardown count as disconnected.
     private(set) var state: SessionState = .connecting {
         didSet {
