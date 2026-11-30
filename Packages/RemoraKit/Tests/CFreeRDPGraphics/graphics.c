@@ -4,6 +4,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <winpr/sysinfo.h>
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
 #include <freerdp/gdi/gdi.h>
@@ -330,5 +331,7 @@ unsigned rm_graphics_refreshes(RMGraphics *g) {
 }
 
 unsigned rm_graphics_pauses(RMGraphics *g) { return g->pauses; }
+
+uint64_t rm_graphics_tick_count(void) { return GetTickCount64(); }
 
 void rm_graphics_draw_on_pause(RMGraphics *g, uint16_t surface) { g->draw_on_pause = surface; }
