@@ -143,6 +143,8 @@ public struct ControlFailure: Error, Codable, Sendable, Equatable, LocalizedErro
         "ACTION_FAILED/recording_busy":
             "Check the recording with `remora recording status <connection-id>`, or stop it with `remora recording stop <connection-id>`.",
         "ACTION_FAILED/no_recording": "Start a recording with `remora recording start <connection-id>`.",
+        "ACTION_FAILED/resize_mismatch":
+            "Use the size in details.desktop, or try another size with `remora display resize <control-id> <WxH>`. Take a new screenshot first.",
         "ACTION_FAILED/session_exists": "Change it with `remora display resize <control-id> <WxH>`, or end the session first.",
         "ACTION_FAILED/other_link": "Ask the user first. If they agree, run the same command with --replace.",
         "ACTION_FAILED/conflict": "Move or rename the file or folder in the way, or pass --dir with another skills folder.",

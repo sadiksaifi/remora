@@ -507,6 +507,7 @@ extension CommandLineController {
             throw ControlFailure(.actionNotSupported, "Apple Screen Sharing does not resize the remote desktop.", disposition: .notDelivered)
         }
         let id = session.attemptID
+        let before = session.desktopSize
         // resize(_:) checks support and size before it sends anything, so its refusals change nothing.
         do { try session.resize(.fixed(width: width, height: height)) } catch let failure as ControlFailure {
             throw failure.disposition == nil ? failure.with(.notDelivered) : failure
@@ -522,7 +523,14 @@ extension CommandLineController {
                 if session.connection.kind == .vnc, session.isConnected, !session.supportsDynamicResize {
                     throw ControlFailure(.actionNotSupported, "The VNC server refused to resize the desktop.")
                 }
-                return session.desktopSize == .init(width: width, height: height) && session.hasFreshFrame
+                guard session.hasFreshFrame, let current = session.desktopSize, current != before else { return false }
+                // Some servers, such as a TigerVNC scraping server, switch to the nearest mode they have.
+                guard current == .init(width: width, height: height) else {
+                    throw ControlFailure(
+                        .actionFailed, kind: "resize_mismatch", "The server changed the desktop to \(current.width)x\(current.height) instead.",
+                        details: .object(["desktop": size(current)]))
+                }
+                return true
             }
         } catch let failure as ControlFailure {
             throw failure.with(.deliveredUnverified)
