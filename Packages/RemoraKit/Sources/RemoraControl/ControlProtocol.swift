@@ -137,6 +137,7 @@ public struct ControlFailure: Error, Codable, Sendable, Equatable, LocalizedErro
         "TIMEOUT": "Check the session with `remora session status <connection-id>` before you retry. A command that changes the session may have taken effect.",
         "TIMEOUT/not_resumed": "Run `remora control wait <control-id>` again, or ask the user when they will give control back.",
         "INTERNAL": "This is a Remora bug. Report the message.",
+        "INTERNAL/bad_reply": "Quit Remora and open it again, so the app and this command come from the same build. The command may have taken effect.",
         "INTERNAL/reply_lost": "The command may have taken effect. Check the session, such as with a new screenshot, before you retry.",
         "ACTION_FAILED": "Check the session with `remora session status <connection-id>` before you retry.",
         "ACTION_FAILED/recording_busy":

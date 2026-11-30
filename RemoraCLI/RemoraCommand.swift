@@ -126,10 +126,8 @@ extension WireCommand {
     @MainActor func send(
         _ arguments: [String: ControlValue], options: AppOptions, effect: Effect, defaultTimeout: Int = 10_000, deadline: ContinuousClock.Instant? = nil
     ) async throws {
-        let budget = try options.seconds(default: defaultTimeout)
-        let seconds = deadline.map { max(0, ContinuousClock.now.duration(to: $0) / .seconds(1)) } ?? budget
-        let request = ControlRequest(command: Self.wireName, timeout: seconds, arguments: arguments)
-        switch try await ApplicationClient().request(request, isMutation: effect != .none, timeout: seconds + 1) {
+        let deadline = try deadline ?? .now + .seconds(options.seconds(default: defaultTimeout))
+        switch try await ApplicationClient().request(command: Self.wireName, arguments: arguments, isMutation: effect != .none, deadline: deadline) {
         case .success(let value): Envelope.succeed(Self.displayName, value, disposition: effect.disposition)
         case .failure(let failure):
             guard failure.disposition == nil else { throw failure }

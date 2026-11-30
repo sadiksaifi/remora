@@ -262,6 +262,8 @@ public protocol RemoteSession: AnyObject, Sendable {
     var clipboardFormats: [RemoteClipboard.Format] { get }
     func setLocalClipboard(flavors: [RemoteClipboard.Flavor])
     func setLocalClipboard(text: String)
+    /// Drops a clipboard offer that is queued but not sent yet.
+    func discardPendingClipboard()
 }
 
 public struct DirtyRectangle: Sendable, Equatable {
@@ -316,6 +318,7 @@ extension RemoteSession {
     public func setLocalClipboard(flavors: [RemoteClipboard.Flavor]) {
         if let text = RemoteClipboard.plainText(in: flavors) { setLocalClipboard(text: text) }
     }
+    public func discardPendingClipboard() {}
 
     public var displays: SessionDisplays { SessionDisplays() }
     @discardableResult

@@ -82,7 +82,17 @@ extension CommandLineController {
         guard session.capture.recordingState.isWriting else {
             throw ControlFailure(.actionFailed, kind: "no_recording", "Nothing is recording or finishing in this session.")
         }
-        try await waitFor(session, id: session.attemptID, until: deadline, disconnected: true) { !session.capture.recordingState.isWriting }
+        // Only the recording that is writing now counts. One that starts after it finishes is another recording.
+        let current = session.capture.recordingURL
+        try await waitFor(session, id: session.attemptID, until: deadline, disconnected: true) {
+            !session.capture.recordingState.isWriting || session.capture.recordingURL != current
+        }
+        if let next = session.capture.recordingURL, next != current {
+            // The next recording already started, so the state now describes it. The one this wait followed finished at its path.
+            return .object([
+                "recording": .object(["state": .string("idle"), "path": current.map { .string($0.path) } ?? .null, "elapsed_ms": .null, "error": .null])
+            ])
+        }
         if case .failure(let failure) = session.capture.lastRecordingResult { throw Self.failure(failure) }
         return .object(["recording": recordingInfo(session)])
     }
@@ -139,7 +149,11 @@ extension CommandLineController {
         }
         let path = try await session.capture.saveScreenshot(png, connectionName: session.connection.name, output: destination).path
         if output == nil { pruneScreenshots() }
-        try requireUnchanged()
+        do { try requireUnchanged() } catch {
+            // A rejected capture leaves no file, so a retry with the same --output works.
+            try? FileManager.default.removeItem(atPath: path)
+            throw error
+        }
         session.observedForAgent()
         screenshotReceipts.append(receipt)
         if screenshotReceipts.count > Self.retainedScreenshots { screenshotReceipts.removeFirst(screenshotReceipts.count - Self.retainedScreenshots) }

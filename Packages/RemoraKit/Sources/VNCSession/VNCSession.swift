@@ -186,6 +186,10 @@ public final class VNCSession: AgentInputSession, @unchecked Sendable {
         setLocalClipboard(flavors: [.text(text)])
     }
 
+    public func discardPendingClipboard() {
+        state.lock.withLock { state.clipboard = nil }
+    }
+
     public func setLocalClipboard(flavors item: [RemoteClipboard.Flavor]) {
         // A rich item can still travel when its plain-text alternative exceeds the text limit.
         let flavors = item.count == 1 ? item : item.filter { !$0.data.isEmpty && ($0.format != .text || $0.data.count <= 1_048_576) }

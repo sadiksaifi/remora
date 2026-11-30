@@ -600,7 +600,8 @@ final class SessionViewController: NSViewController {
             case .fixed(let width, let height):
                 desktopSize = DesktopSize(width: width, height: height)
                 scaleFactor = 1
-                allowsDynamicResize = commandLine
+                // The window never resizes a fixed desktop, but a CLI holder may, also in a tab the app opened.
+                allowsDynamicResize = true
             }
             sessionLog.info("Requested desktop: \(desktopSize.width)x\(desktopSize.height), scale=\(scaleFactor), dynamic=\(allowsDynamicResize)")
             let configuration = SessionConfiguration(
@@ -1068,7 +1069,6 @@ extension SessionViewController {
         }
         if let refusal = control.refusal(for: id) { throw failure(refusal) }
         control.renew(id, now: .now)
-        armExpiry()
         do {
             switch use {
             case .hold: break
@@ -1112,16 +1112,28 @@ extension SessionViewController {
         }
     }
 
-    /// Ends control when the lease runs out. Each grant, renewal and Resume arms it again.
+    /// Ends control when the lease runs out, also during a take over. A grant arms it, and it follows each renewal until the holder changes.
     private func armExpiry() {
         expiryTask?.cancel()
-        guard let owner = control.owner else { return }
+        guard let id = control.owner?.id else { return }
         expiryTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, owner.expiresAt.timeIntervalSinceNow)))
-            guard !Task.isCancelled, let self, control.isExpired(at: .now) else { return }
-            try? await handoverAgentControl(.expire)
+            while !Task.isCancelled {
+                let delay: TimeInterval
+                do {
+                    guard let self, let owner = control.owner, owner.id == id else { return }
+                    if control.isExpired(at: .now) {
+                        try? await handoverAgentControl(.expire)
+                        return
+                    }
+                    delay = max(0.05, owner.expiresAt.timeIntervalSinceNow)
+                }
+                try? await Task.sleep(for: .seconds(delay))
+            }
         }
     }
+
+    /// Drops a clipboard offer that a backend has not sent yet, so it never reaches the remote after control changes hands.
+    private func discardPendingClipboard() { session?.discardPendingClipboard() }
 
     @objc private func refreshOverlaySettings() {
         inputOverlays.configure(
@@ -1172,6 +1184,7 @@ extension SessionViewController {
         }
         let drains = control.beginHandover(kind, frame: frameRevision, now: .now)
         if control.owner == nil { expiryTask?.cancel() }
+        discardPendingClipboard()
         guard drains else {
             applyControl()
             return

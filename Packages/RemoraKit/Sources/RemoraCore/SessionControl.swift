@@ -50,7 +50,7 @@ public struct SessionControl: Sendable {
         public let screenChanged: Bool
     }
 
-    /// Control ends this long after the holder's last command, except while the person holds it.
+    /// Control ends this long after the holder's last command.
     public static let lease: TimeInterval = 600
 
     public private(set) var state: State = .idle
@@ -109,14 +109,15 @@ public struct SessionControl: Sendable {
         return ended.last(where: { $0.id == id }).map { .ended($0.reason) } ?? .unknown
     }
 
-    /// Extends the holder's lease. The lease stands still while the person holds control.
+    /// Extends the holder's lease, also while the person holds control, so a caller that waits keeps it.
     public mutating func renew(_ id: UUID, now: Date) {
-        guard owner?.id == id, state == .active else { return }
+        guard owner?.id == id else { return }
         owner?.expiresAt = now.addingTimeInterval(Self.lease)
     }
 
+    /// Whether the holder's lease ran out. A lease that runs out during a take over ends the holder and leaves the person's hold.
     public func isExpired(at now: Date) -> Bool {
-        guard let owner, state == .active, handover == nil else { return false }
+        guard let owner, handover == nil else { return false }
         return now >= owner.expiresAt
     }
 

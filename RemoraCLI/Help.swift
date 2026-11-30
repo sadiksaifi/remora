@@ -11,8 +11,10 @@ enum Help {
         if arguments.isEmpty { return [] }
         if arguments[0] == "help" { return Array(arguments.dropFirst()) }
         if arguments.count == 2, arguments[1] == "help", groups.contains(arguments[0]) { return [arguments[0]] }
-        guard arguments.contains("--help") || arguments.contains("-h") else { return nil }
-        return commandPath(in: arguments.filter { $0 != "--help" && $0 != "-h" })
+        // After --, a word such as --help is a value, such as text to type.
+        let options = arguments.prefix { $0 != "--" }
+        guard options.contains("--help") || options.contains("-h") else { return nil }
+        return commandPath(in: options.filter { $0 != "--help" && $0 != "-h" })
     }
 
     /// The page for a topic: the root, a group, or a group's subcommand, which shares its group's page.

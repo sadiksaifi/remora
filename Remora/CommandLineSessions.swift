@@ -288,8 +288,10 @@ extension CommandLineController {
             } catch let failure as ControlFailure {
                 throw failure.disposition == nil ? failure.with(.deliveredUnverified) : failure
             }
-            if !keepTab, sessions.session(for: session.connection.id) === session { sessions.close(session.connection.id) }
-            return .object(["connection_id": .string(session.connection.id.uuidString), "tab_closed": .bool(!keepTab)])
+            // A reconnect from the app during the close is a new session the caller never saw, so its tab stays.
+            let closes = !keepTab && session.attemptID == id && !session.state.isLive && sessions.session(for: session.connection.id) === session
+            if closes { sessions.close(session.connection.id) }
+            return .object(["connection_id": .string(session.connection.id.uuidString), "tab_closed": .bool(closes)])
         case "display.focus":
             try request.validateArguments(["control", "display"])
             let (session, control) = try resolveControl(request, for: .change)
@@ -440,7 +442,8 @@ extension CommandLineController {
             guard sessions.session(for: session.connection.id) === session else {
                 throw ControlFailure(.sessionNotFound, kind: "session_ended", "The session's tab closed while waiting.")
             }
-            if let refusal = session.control.refusal(for: control) { throw session.failure(refusal) }
+            // Waiting renews the lease, so a caller that waits out a long take over keeps its control.
+            try session.checkControl(control, for: .hold)
             if session.control.state == .active, !session.control.isTransferring {
                 return .object(["connection_id": .string(session.connection.id.uuidString), "control": controlInfo(session.control)])
             }

@@ -38,9 +38,15 @@ public struct ControlClient: Sendable {
             submitted = true
             try await send(data, on: connection, timeout: remaining(deadline))
             let line = try await readLine(on: connection, timeout: remaining(deadline))
-            return try JSONDecoder().decode(ControlResponse.self, from: line)
+            do { return try JSONDecoder().decode(ControlResponse.self, from: line) } catch {
+                throw ControlFailure(
+                    .internal, kind: "bad_reply", "The app replied in a format this command cannot read.",
+                    disposition: isMutation ? .deliveryUncertain : .notDelivered)
+            }
         } catch let failure as ControlFailure where [.timeout, .cancelled, .invalidArgs].contains(failure.code) {
             throw failure.with(submitted && isMutation ? .deliveryUncertain : .notDelivered)
+        } catch let failure as ControlFailure where failure.kind == "bad_reply" {
+            throw failure
         } catch {
             guard submitted else { throw ControlFailure(.appUnresponsive, "The app control socket is unavailable.", disposition: .notDelivered) }
             throw ControlFailure(

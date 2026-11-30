@@ -68,7 +68,8 @@ extension CommandLineController {
         let deadline = ContinuousClock.now.advanced(by: .seconds(budget))
         var submitted = 0
         var inFlight = false
-        let frameBefore = session.frameRevision
+        // The baseline is the last frame before the first event reaches the wire, so a repaint during the waits before it never counts.
+        var frameBefore = session.frameRevision
         func check() throws {
             if let failure = session.agentInputCancellation { throw failure }
             guard !Task.isCancelled else { throw ControlFailure.interrupted }
@@ -117,6 +118,7 @@ extension CommandLineController {
                 try check()
                 switch step {
                 case .event(let event):
+                    if submitted == 0 { frameBefore = session.frameRevision }
                     inFlight = true
                     try await input.send(event, deadline: deadline)
                     inFlight = false
@@ -167,9 +169,8 @@ extension CommandLineController {
             } else {
                 failure = ControlFailure(.actionFailed, kind: "backend_failed", "The remote input submission failed.")
             }
-            let disposition: Disposition =
-                inFlight && [.timeout, .cancelled].contains(failure.code)
-                ? .deliveryUncertain : submitted > 0 || inFlight ? .deliveredUnverified : .notDelivered
+            // An event whose receipt never came back may or may not have reached the remote.
+            let disposition: Disposition = inFlight ? .deliveryUncertain : submitted > 0 ? .deliveredUnverified : .notDelivered
             throw failure.with(disposition).adding(["submitted_events": .number(Double(submitted))])
         }
         release()

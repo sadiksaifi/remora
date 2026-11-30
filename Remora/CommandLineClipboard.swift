@@ -26,9 +26,12 @@ extension CommandLineController {
             try requireConnected(session)
             if let control { try session.checkControl(control, for: .change) }
             if let text, session.remoteClipboard.status != .notReady {
+                // The marker stays until another secret replaces it, so no later read returns this text, even before a clear lands.
+                if try request.flag("secret"), !text.isEmpty { session.secretClipboardText = text }
+                let before = session.remoteClipboard.status
                 // An empty offer clears an RDP or VNC clipboard, and Apple Screen Sharing clears the Mac's pasteboard.
                 try session.offerClipboardText(text)
-                session.secretClipboardText = try request.flag("secret") && !text.isEmpty ? text : nil
+                try await waitForOffer(session, text: text, before: before, attempt: id, until: deadline)
                 return .object(["offered": .bool(true)])
             }
             switch session.remoteClipboard.status {
@@ -54,6 +57,33 @@ extension CommandLineController {
             do { try await Task.sleep(until: min(deadline, ContinuousClock.now.advanced(by: .milliseconds(25))), clock: .continuous) } catch {
                 throw ControlFailure.interrupted
             }
+        }
+    }
+
+    /// Waits until the backend reports that it sent the offer. A peer that cannot encode the text fails instead.
+    private func waitForOffer(
+        _ session: SessionViewController, text: String, before: RemoteClipboard.Status, attempt: UUID, until deadline: ContinuousClock.Instant
+    ) async throws {
+        do {
+            while true {
+                switch session.remoteClipboard.status {
+                case .offered(let flavors) where text.isEmpty || RemoteClipboard.plainText(in: flavors) == text: return
+                case .failed where before != .failed:
+                    throw ControlFailure(
+                        .actionFailed, kind: "backend_failed", "The remote clipboard could not take this text.", disposition: .notDelivered)
+                default: break
+                }
+                try requireSameAttempt(session, attempt)
+                try requireConnected(session)
+                guard ContinuousClock.now < deadline else {
+                    throw ControlFailure(.timeout, "The session did not confirm the clipboard offer before the deadline.")
+                }
+                do { try await Task.sleep(until: min(deadline, ContinuousClock.now.advanced(by: .milliseconds(25))), clock: .continuous) } catch {
+                    throw ControlFailure.interrupted
+                }
+            }
+        } catch let failure as ControlFailure where failure.disposition == nil {
+            throw failure.with(.deliveryUncertain)
         }
     }
 }

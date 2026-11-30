@@ -59,6 +59,9 @@ struct SkillCommand: GroupCommand {
                         .object(["folder": .string($0.folder), "path": .string($0.link.link.path), "state": .string(Self.state($0.link.state))])
                     })
             }
+            let before = links.map(\.link.state)
+            /// A failure after one link changed leaves that change in place.
+            func partial() -> Disposition { links.map(\.link.state) == before ? .notDelivered : .deliveredUnverified }
             for (_, link) in links {
                 do {
                     switch (change, link.state) {
@@ -70,7 +73,7 @@ struct SkillCommand: GroupCommand {
                     throw ControlFailure(
                         .actionFailed, kind: "link_failed", error.localizedDescription,
                         suggestion: (error as? CommandLineTool.Failure)?.recoverySuggestion, details: .object(["links": report()]),
-                        disposition: .deliveryUncertain)
+                        disposition: partial())
                 }
             }
             if case .install = change {
@@ -79,7 +82,7 @@ struct SkillCommand: GroupCommand {
                     throw ControlFailure(
                         .actionFailed, kind: blocked.contains { $0.link.state == .otherLink } ? "other_link" : "conflict",
                         "Another skill is at \(blocked.map(\.link.displayPath).joined(separator: ", ")). \(AppIdentity.current.name) left it unchanged.",
-                        details: .object(["links": report()]), disposition: .notDelivered)
+                        details: .object(["links": report()]), disposition: partial())
                 }
             }
             Envelope.succeed(command, .object(["links": report()]), disposition: .deliveredVerified)

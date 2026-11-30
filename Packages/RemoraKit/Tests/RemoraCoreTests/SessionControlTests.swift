@@ -95,22 +95,33 @@ private func held(_ client: String = "codex") throws -> (SessionControl, Session
     #expect(control.state == .idle)
 }
 
-@Test func controlExpiresTenMinutesAfterTheLastRenewalButNotWhileTakenOver() throws {
+@Test func controlExpiresTenMinutesAfterTheLastRenewal() throws {
     var (control, owner) = try held()
     #expect(!control.isExpired(at: start.addingTimeInterval(599)))
     control.renew(owner.id, now: start.addingTimeInterval(300))
     #expect(!control.isExpired(at: start.addingTimeInterval(899)))
     #expect(control.isExpired(at: start.addingTimeInterval(900)))
-    control.beginHandover(.takeOver, frame: 1, now: start)
-    control.completeHandover()
-    #expect(!control.isExpired(at: start.addingTimeInterval(10_000)))
-    _ = control.resume(frame: 1, now: start.addingTimeInterval(10_000))
-    let drains = control.beginHandover(.expire, frame: 1, now: start.addingTimeInterval(10_600))
+    let drains = control.beginHandover(.expire, frame: 1, now: start.addingTimeInterval(900))
     #expect(drains)
     control.completeHandover()
     #expect(control.state == .idle)
-    #expect(control.lastChange == .init(event: .expired, source: .app, at: start.addingTimeInterval(10_600)))
+    #expect(control.lastChange == .init(event: .expired, source: .app, at: start.addingTimeInterval(900)))
     #expect(throws: SessionControl.Refusal.ended(.expired)) { try control.checkInput(owner.id) }
+}
+
+@Test func controlExpiresDuringATakeOverUnlessRenewedAndResumeThenFreesTheSession() throws {
+    var (control, owner) = try held()
+    control.beginHandover(.takeOver, frame: 1, now: start)
+    control.completeHandover()
+    control.renew(owner.id, now: start.addingTimeInterval(300))
+    #expect(!control.isExpired(at: start.addingTimeInterval(899)))
+    #expect(control.isExpired(at: start.addingTimeInterval(900)))
+    let drains = control.beginHandover(.expire, frame: 1, now: start.addingTimeInterval(900))
+    #expect(!drains)
+    #expect(control.state == .paused)
+    #expect(throws: SessionControl.Refusal.ended(.expired)) { try control.checkInput(owner.id) }
+    _ = control.resume(frame: 1, now: start.addingTimeInterval(1_000))
+    #expect(control.state == .idle)
 }
 
 @Test func endingASessionEndsTheHolderAndKeepsThePersonsHold() throws {
