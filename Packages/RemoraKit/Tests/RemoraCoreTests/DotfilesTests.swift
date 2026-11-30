@@ -63,19 +63,98 @@ struct DotfilesTests {
     @Test func settingsFollowASymlinkAndKeepExplicitDefaults() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
-        let target = root.appending(path: "managed.json")
-        let file = root.appending(path: "settings.json")
+        let physical = root.appending(path: "physical", directoryHint: .isDirectory)
+        let folder = physical.appending(path: "remora", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let link = root.appending(path: "remora", directoryHint: .isDirectory)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+        let target = physical.appending(path: "managed.json")
+        let file = link.appending(path: "settings.json")
         try Data(#"{"keyPressSize":1, "showKeyPresses":false}"#.utf8).write(to: target)
-        try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: target.lastPathComponent)
+        try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: "../managed.json")
         let store = PreferencesStore(fileURL: file, schema: "example-schema")
         try store.reload()
         try store.update { $0.showAgentPointer = false }
-        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file.path) == target.lastPathComponent)
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: file.path) == "../managed.json")
         let json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: target)) as? [String: Any])
         #expect(json["keyPressSize"] as? Double == 1)
         #expect(json["showKeyPresses"] as? Bool == false)
         #expect(json["showAgentPointer"] as? Bool == false)
         #expect(json["saveLocation"] == nil)
+    }
+
+    @Test func aPasswordReplacementCannotAuthorizeThePreviousPasswordAfterRestart() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "connections.json")
+        let legacy = root.appending(path: "legacy.json")
+        let state = root.appending(path: "history.json")
+        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        var profile = Connection(name: "Lab", host: "old.local", username: "alex")
+        try store.add(profile)
+        #expect(store.permitsSavedPassword(for: profile))
+        profile.host = "new.local"
+        try store.update(profile, replacingPassword: true)
+
+        // The app can quit or Keychain can fail after the profile is saved.
+        let restarted = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        #expect(restarted.connections == [profile])
+        #expect(!restarted.permitsSavedPassword(for: profile))
+    }
+
+    @Test func interruptedDeletionUsesTheCommittedConnectionFileOnRestart() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "connections.json")
+        let legacy = root.appending(path: "legacy.json")
+        let state = root.appending(path: "history.json")
+        func openStore() throws -> ConnectionStore {
+            try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+        }
+
+        let store = try openStore()
+        let profile = Connection(name: "Lab", host: "lab.local", username: "", kind: .vnc, resolution: .fixed(width: 1600, height: 900))
+        try store.add(profile)
+        try store.sessionChanged(to: .connected, id: profile.id)
+        let saved = try #require(store.connections.first)
+        let original = try Data(contentsOf: file)
+
+        func recordDeletionIntent() throws {
+            var privateState = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [String: Any])
+            privateState["pendingDeletions"] = [file.resolvingSymlinksInPath().path: [profile.id.uuidString]]
+            try JSONSerialization.data(withJSONObject: privateState).write(to: state, options: .atomic)
+        }
+
+        try recordDeletionIntent()
+        let beforeCommit = try openStore()
+        #expect(beforeCommit.connections == [saved])
+        #expect(beforeCommit.permitsSavedPassword(for: saved))
+
+        try recordDeletionIntent()
+        try Data(#"{"connections":[]}"#.utf8).write(to: file, options: .atomic)
+        let afterCommit = try openStore()
+        #expect(afterCommit.connections.isEmpty)
+        try original.write(to: file, options: .atomic)
+        try afterCommit.reload()
+        #expect(afterCommit.connections.first?.lastConnected == nil)
+        #expect(afterCommit.connections.first?.resolution == .fitToWindow)
+        #expect(!afterCommit.permitsSavedPassword(for: saved))
+    }
+
+    @Test func malformedLegacyConnectionsAreArchivedAndCanBeReplaced() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "connections.json")
+        let legacy = root.appending(path: "legacy.json")
+        let state = root.appending(path: "history.json")
+        let damaged = Data("[{".utf8)
+        try damaged.write(to: legacy)
+        let store = try ConnectionStore(fileURL: file, schema: "example-schema", legacyURL: legacy, stateURL: state)
+
+        let profile = Connection(name: "Lab", host: "lab.local", username: "")
+        try store.add(profile)
+        #expect(store.connections == [profile])
+        #expect(try Data(contentsOf: legacy.appendingPathExtension("corrupt")) == damaged)
     }
 
     private func temporaryDirectory() throws -> URL {

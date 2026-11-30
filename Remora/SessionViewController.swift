@@ -212,7 +212,7 @@ final class SessionViewController: NSViewController {
         guard let prompt = pendingPrompt, prompt.id == id else { throw ControlFailure(.promptResolved, "This prompt was already resolved.") }
         if case .credentials(_, let challenge) = prompt {
             if let answer, remember { try onRememberCredentials(attemptConnection, answer) }
-            credentials = answer
+            credentials = answer.map { AttemptCredentials(account: attemptConnection, value: $0) }
             // Cancelling keeps the rejection, so the saved password isn't sent next time.
             if answer != nil {
                 rejectedCredentials = nil
@@ -254,10 +254,19 @@ final class SessionViewController: NSViewController {
     private var pendingSheet: ((NSWindow) -> Void)?
     /// A capture failure waits separately, so it never replaces a credentials or certificate request.
     private var pendingAlert: NSAlert?
-    private var credentials: SessionCredentials?
+    private struct AttemptCredentials {
+        let account: Connection
+        let value: SessionCredentials
+
+        func value(for connection: Connection) -> SessionCredentials? {
+            account.hasSameAccount(as: connection) ? value : nil
+        }
+    }
+
+    private var credentials: AttemptCredentials?
     /// The account the server rejected. Attempts that would send it again ask instead,
     /// and the credentials sheet starts with these values. A replaced password or another account is sent.
-    private var rejectedCredentials: SessionCredentials?
+    private var rejectedCredentials: AttemptCredentials?
     /// True when this attempt left out the rejected password, so the session reports it as missing.
     private var attemptWithholdsRejectedPassword = false
     /// The state the tab shows. Setup failures and teardown count as disconnected.
@@ -359,7 +368,7 @@ final class SessionViewController: NSViewController {
     /// attempt uses the new ones and reads the password from the Keychain again.
     func update(_ connection: Connection) {
         // A rejection applies only to the server that made it.
-        if (connection.kind, connection.host, connection.port) != (self.connection.kind, self.connection.host, self.connection.port) {
+        if !connection.hasSameAccount(as: self.connection) {
             rejectedCredentials = nil
         }
         self.connection = connection
@@ -552,17 +561,17 @@ final class SessionViewController: NSViewController {
                 return
             }
             let currentCredentials: SessionCredentials
-            if let credentials {
-                currentCredentials = credentials
+            if let previous = credentials?.value(for: connection) {
+                currentCredentials = previous
             } else {
                 currentCredentials = SessionCredentials(
                     username: connection.username, domain: connection.kind == .rdp ? connection.domain ?? "" : "",
                     password: try loadSavedPassword(connection) ?? ""
                 )
-                credentials = currentCredentials
+                credentials = AttemptCredentials(account: connection, value: currentCredentials)
             }
             attemptWithholdsRejectedPassword =
-                rejectedCredentials.map {
+                rejectedCredentials?.value(for: connection).map {
                     ($0.username, $0.domain, $0.password) == (currentCredentials.username, currentCredentials.domain, currentCredentials.password)
                 } ?? false
             let renderer = try FrameRenderer()
@@ -747,7 +756,7 @@ final class SessionViewController: NSViewController {
                     responder: reported.responder, fields: reported.fields)
                 : reported
             dismissChallenge()
-            credentialDraft = SessionCredentialDraft(challenge: challenge, password: credentials?.password ?? "")
+            credentialDraft = SessionCredentialDraft(challenge: challenge, password: credentials?.value(for: attemptConnection)?.password ?? "")
             pendingPrompt = .credentials(UUID(), challenge)
             cancelChallenge = { challenge.responder.respond(nil) }
             presentWhenShown { [weak self] window in self?.showCredentials(challenge, on: window) }
@@ -788,7 +797,7 @@ final class SessionViewController: NSViewController {
         let promptID = pendingPrompt?.id
         guard let credentialDraft else { return }
         let form = SessionCredentialsView(
-            challenge: challenge, computerName: connection.name, address: connection.displayAddress,
+            challenge: challenge, computerName: attemptConnection.name, address: attemptConnection.displayAddress,
             showsDomain: attemptConnection.kind == .rdp, draft: credentialDraft,
             onCancel: { [weak self] in
                 guard let self, let promptID, pendingPrompt?.id == promptID else { return }

@@ -109,7 +109,13 @@ extension CommandLineController {
                 resolution: request.string("resolution").map { try parseResolution($0) }, kind: kind, vncMode: vncMode)
             let updated: Connection
             do { updated = try patch.applying(to: original) } catch { throw ControlFailure(.invalidArgument, error.localizedDescription) }
-            try store { if isNew { try connectionStore.add(updated) } else { try connectionStore.update(updated) } }
+            try store {
+                if isNew {
+                    try connectionStore.add(updated)
+                } else {
+                    try connectionStore.update(updated, replacingPassword: password != nil || clear)
+                }
+            }
             sessions.update(updated)
             if let password {
                 try savePassword(password, for: updated, metadataSaved: true)

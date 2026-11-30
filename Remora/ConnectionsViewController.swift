@@ -395,8 +395,12 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         do {
             try sessionTabs.reloadConnections()
             if let current = connectionStore.connections.first(where: { $0.id == connection.id }) {
+                let replacingPassword = password != originalPassword
+                if replacingPassword, !original.hasSameAccount(as: current) {
+                    throw ControlFailure(.storeFailed, "The saved account changed while this editor was open. Reopen it before changing its password.")
+                }
                 connection = try ConnectionPatch(from: original, to: draft).applying(to: current)
-                try connectionStore.update(connection)
+                try connectionStore.update(connection, replacingPassword: replacingPassword)
             } else {
                 guard isNew else { throw ControlFailure(.connectionDeleted, "The saved connection was deleted.") }
                 try connectionStore.add(connection)

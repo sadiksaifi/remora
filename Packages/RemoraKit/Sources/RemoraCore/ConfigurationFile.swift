@@ -56,23 +56,39 @@ struct ConfigurationFile<Document: Codable> {
         }
     }
 
+    func archiveInvalid(_ revision: Revision) throws {
+        try accessing {
+            guard try read() == revision else {
+                throw ConfigurationFailure(url: url, reason: "The file changed during import. Try again.")
+            }
+            var archive = url.appendingPathExtension("corrupt")
+            if FileManager.default.fileExists(atPath: archive.path) {
+                archive = archive.appendingPathExtension(UUID().uuidString)
+            }
+            try FileManager.default.moveItem(at: url, to: archive)
+        }
+    }
+
     private func target(for file: URL) throws -> URL {
-        var path = file.standardizedFileURL
+        var path = file
         var visited: Set<URL> = []
-        while visited.insert(path).inserted {
+        while true {
+            let parent = path.deletingLastPathComponent().resolvingSymlinksInPath()
+            path = parent.appending(path: path.lastPathComponent)
+            guard visited.insert(path).inserted else {
+                throw ConfigurationFailure(url: url, reason: "The file is a circular symbolic link.")
+            }
             do {
                 let destination = try FileManager.default.destinationOfSymbolicLink(atPath: path.path)
-                path = URL(filePath: destination, relativeTo: path.deletingLastPathComponent()).standardizedFileURL
+                path = URL(filePath: destination, relativeTo: parent).standardizedFileURL
             } catch let error as CocoaError {
                 // readlink reports EINVAL for a regular file and ENOENT for a missing one.
                 if let posix = error.userInfo[NSUnderlyingErrorKey] as? POSIXError, posix.code == .EINVAL || posix.code == .ENOENT {
-                    let parent = path.deletingLastPathComponent().resolvingSymlinksInPath()
-                    return parent.appending(path: path.lastPathComponent)
+                    return path
                 }
                 throw error
             }
         }
-        throw ConfigurationFailure(url: url, reason: "The file is a circular symbolic link.")
     }
 
     private func accessing<T>(_ operation: () throws -> T) throws -> T {

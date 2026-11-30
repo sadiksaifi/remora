@@ -3,28 +3,11 @@ import Observation
 
 @MainActor @Observable
 public final class ConnectionStore {
-    private struct CredentialAccount: Codable, Equatable {
-        let kind: Connection.Kind
-        let host: String
-        let port: Int
-        let username: String
-        let domain: String?
-        let vncMode: VNCMode
-
-        init(_ connection: Connection) {
-            kind = connection.kind
-            host = connection.host.lowercased()
-            port = connection.port
-            username = connection.username
-            domain = connection.domain
-            vncMode = connection.vncMode
-        }
-    }
-
     private struct State: Codable, Equatable {
         var imported = false
+        var pendingDeletions: [String: Set<UUID>]?
         var lastConnected: [UUID: Date] = [:]
-        var accounts: [UUID: CredentialAccount] = [:]
+        var accounts: [UUID: ConnectionAccount] = [:]
         // The CLI has always accepted this option for VNC. Keep its value in app state.
         var vncResolutions: [UUID: ConnectionResolution] = [:]
     }
@@ -60,39 +43,63 @@ public final class ConnectionStore {
             revision = current
             publish()
         }
+        try finishDeletions()
     }
 
     public func add(_ connection: Connection) throws {
         var updated = document
         updated.connections.append(ConnectionProfile(connection))
         var local = state
-        local.accounts[connection.id] = CredentialAccount(connection)
+        local.accounts[connection.id] = ConnectionAccount(connection)
         local.vncResolutions[connection.id] = privateResolution(connection)
         try save(updated, state: local)
     }
 
-    public func update(_ connection: Connection) throws {
+    public func update(_ connection: Connection, replacingPassword: Bool = false) throws {
         guard let index = document.connections.firstIndex(where: { $0.id == connection.id }) else { return }
         var updated = document
         updated.connections[index] = ConnectionProfile(connection, preserving: updated.connections[index])
         var local = state
-        if local.accounts[connection.id] == CredentialAccount(document.connections[index].connection) {
-            local.accounts[connection.id] = CredentialAccount(connection)
+        if replacingPassword {
+            local.accounts[connection.id] = nil
+        } else if local.accounts[connection.id] == ConnectionAccount(document.connections[index].connection) {
+            local.accounts[connection.id] = ConnectionAccount(connection)
         }
         local.vncResolutions[connection.id] = privateResolution(connection)
         try save(updated, state: local)
     }
 
     public func delete(ids: Set<UUID>) throws {
+        try finishDeletions()
+        guard let revision else {
+            try reload()
+            throw ConfigurationFailure(url: file.url, reason: "Reloaded the configuration. Try the edit again.")
+        }
+        let removed = ids.intersection(document.connections.map(\.id))
+        guard !removed.isEmpty else { return }
         var updated = document
-        updated.connections.removeAll { ids.contains($0.id) }
+        updated.connections.removeAll { removed.contains($0.id) }
         var local = state
-        for id in ids {
+        var pending = local.pendingDeletions ?? [:]
+        pending[revision.target.path] = removed
+        local.pendingDeletions = pending
+        // Record the intent first and keep the private data until the profile is absent.
+        try save(updated, state: local)
+        try finishDeletions()
+    }
+
+    private func finishDeletions() throws {
+        guard let path = revision?.target.path, var pending = state.pendingDeletions, let ids = pending.removeValue(forKey: path) else { return }
+        let surviving = Set(document.connections.map(\.id))
+        var local = state
+        for id in ids.subtracting(surviving) {
             local.lastConnected[id] = nil
             local.accounts[id] = nil
             local.vncResolutions[id] = nil
         }
-        try save(updated, state: local)
+        local.pendingDeletions = pending.isEmpty ? nil : pending
+        try saveState(local)
+        publish()
     }
 
     public func sessionChanged(to session: SessionState, id: UUID) throws {
@@ -103,15 +110,11 @@ public final class ConnectionStore {
         publish()
     }
 
-    public func sameAccount(_ first: Connection, _ second: Connection) -> Bool {
-        CredentialAccount(first) == CredentialAccount(second)
-    }
-
     func permitsSavedPassword(for connection: Connection) -> Bool {
-        let account = CredentialAccount(connection)
+        let account = ConnectionAccount(connection)
         return state.accounts[connection.id] == account
             && connections.contains {
-                $0.id == connection.id && CredentialAccount($0) == account
+                $0.id == connection.id && ConnectionAccount($0) == account
             }
     }
 
@@ -125,7 +128,7 @@ public final class ConnectionStore {
             try credentials.removePassword(for: connection.id)
             return
         }
-        guard connections.contains(where: { $0.id == connection.id && CredentialAccount($0) == CredentialAccount(connection) }) else {
+        guard connections.contains(where: { $0.id == connection.id && ConnectionAccount($0) == ConnectionAccount(connection) }) else {
             throw ConfigurationFailure(url: file.url, reason: "The saved account changed. Open the current connection before saving a password.")
         }
         if permitsSavedPassword(for: connection) {
@@ -136,7 +139,7 @@ public final class ConnectionStore {
         local.accounts[connection.id] = nil
         try saveState(local)
         try credentials.setPassword(password, for: connection.id)
-        local.accounts[connection.id] = CredentialAccount(connection)
+        local.accounts[connection.id] = ConnectionAccount(connection)
         try saveState(local)
     }
 
@@ -148,13 +151,19 @@ public final class ConnectionStore {
             // A usable dotfile takes precedence even if the old file cannot be read.
             previous = (try? legacy.read().data.map(legacy.decode)) ?? []
         } else {
-            previous = try legacy.read().data.map(legacy.decode) ?? []
+            let source = try legacy.read()
+            do {
+                previous = try source.data.map(legacy.decode) ?? []
+            } catch {
+                try legacy.archiveInvalid(source)
+                previous = []
+            }
         }
         var local = state
         local.imported = true
         for connection in previous {
             local.lastConnected[connection.id] = connection.lastConnected
-            local.accounts[connection.id] = CredentialAccount(connection)
+            local.accounts[connection.id] = ConnectionAccount(connection)
             local.vncResolutions[connection.id] = privateResolution(connection)
         }
         if let imported {

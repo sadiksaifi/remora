@@ -73,10 +73,15 @@ enum AppSettings {
         let before = values
         defer {
             if let updater, let updates = values.updates {
-                if let check = updates.checkAutomatically, check != updater.automaticallyChecksForUpdates {
+                let defaults = UserDefaults.standard
+                if let check = updates.checkAutomatically,
+                    check != updater.automaticallyChecksForUpdates || defaults.object(forKey: "SUEnableAutomaticChecks") == nil
+                {
                     updater.automaticallyChecksForUpdates = check
                 }
-                if let install = updates.installAutomatically, install != updater.automaticallyDownloadsUpdates {
+                if let install = updates.installAutomatically,
+                    install != updater.automaticallyDownloadsUpdates || defaults.object(forKey: "SUAutomaticallyUpdate") == nil
+                {
                     updater.automaticallyDownloadsUpdates = install
                 }
             }

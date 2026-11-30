@@ -128,11 +128,13 @@ final class SessionTabs {
                 else {
                     throw ControlFailure(.notFound, "The saved connection was deleted.")
                 }
-                guard connectionStore.sameAccount(attempt, current) else {
+                guard attempt.hasSameAccount(as: current) else {
                     throw ControlFailure(.storeFailed, "The saved account changed during this attempt.", hint: "Reconnect to the current saved profile.")
                 }
                 let updated = try ConnectionPatch(username: credentials.username, domain: credentials.domain).applying(to: current)
-                do { try connectionStore.update(updated) } catch { throw ControlFailure(.storeFailed, "Could not save account metadata.") }
+                do { try connectionStore.update(updated, replacingPassword: true) } catch {
+                    throw ControlFailure(.storeFailed, "Could not save account metadata.")
+                }
                 self.update(updated)
                 do {
                     try connectionStore.setPassword(credentials.password, for: updated, using: credentialStore)

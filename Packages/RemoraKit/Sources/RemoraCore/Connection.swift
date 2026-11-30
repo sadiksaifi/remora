@@ -85,9 +85,32 @@ public struct Connection: Codable, Sendable, Identifiable, Hashable {
         vncMode = try values.decodeIfPresent(VNCMode.self, forKey: .vncMode) ?? .standard
     }
 
+    /// Whether a credential entered for this profile can be used with the other profile.
+    public func hasSameAccount(as other: Connection) -> Bool {
+        id == other.id && ConnectionAccount(self) == ConnectionAccount(other)
+    }
+
     public var defaultPort: Int { kind.defaultPort }
 
     public var displayAddress: String {
         port == kind.defaultPort ? host : "\(host):\(port)"
+    }
+}
+
+struct ConnectionAccount: Codable, Equatable {
+    let kind: Connection.Kind
+    let host: String
+    let port: Int
+    let username: String
+    let domain: String?
+    let vncMode: VNCMode
+
+    init(_ connection: Connection) {
+        kind = connection.kind
+        host = connection.host.lowercased()
+        port = connection.port
+        username = connection.username
+        domain = connection.domain
+        vncMode = connection.vncMode
     }
 }
