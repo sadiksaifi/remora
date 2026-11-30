@@ -1,3 +1,4 @@
+import RemoraControl
 import RemoraCore
 import Testing
 
@@ -22,4 +23,24 @@ import Testing
 @Test func pointerModifiersAllowDistinctSides() throws {
     #expect(try PhysicalKey.chord("Shift+ControlRight", modifiersOnly: true).map(\.scancode) == [0x2A, 0x11D])
     #expect(try PhysicalKey.chord("Option").first?.scancode == 0x38)
+}
+
+@Test func lockAndLogOutCombosMatchInAnyOrderSideOrAlias() throws {
+    for blocked in ["win+l", "MetaRight+KeyL", "ctrl+alt+win+l", "ctrl+cmd+q", "cmd+ctrl+q", "ControlRight+MetaLeft+q", "cmd+shift+q", "shift+cmd+alt+q"] {
+        #expect(PhysicalKey.locksOrLogsOut(try PhysicalKey.chord(blocked)), "\(blocked)")
+    }
+    for allowed in ["l", "ctrl+l", "cmd+q", "ctrl+shift+q", "alt+q", "win+r", "meta"] {
+        #expect(!PhysicalKey.locksOrLogsOut(try PhysicalKey.chord(allowed)), "\(allowed)")
+    }
+}
+
+/// `remora help keyboard` lists these names, so each must parse to one key, and together they must reach every key.
+@Test func keyboardHelpNamesEveryPhysicalKey() throws {
+    let listed = try KeyNames.expanded.map { name in
+        let chord = try PhysicalKey.chord(name)
+        #expect(chord.count == 1, "\(name)")
+        return chord[0].name
+    }
+    #expect(Set(listed) == Set(PhysicalKey.names))
+    #expect(listed.count == Set(listed).count)
 }

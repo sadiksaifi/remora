@@ -7,25 +7,19 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		184B1CDBC2176E82003D8FF3 /* ClipboardCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1DA8E222592E8458A63660D /* ClipboardCommands.swift */; };
+		188AA1D6411AB77B2F4600FA /* Help.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB1F4C43E265F921CCF85AE2 /* Help.swift */; };
 		189577C835ECF25859EEF3AA /* schemas in Resources */ = {isa = PBXBuildFile; fileRef = 12FB130BF0551E261824DF90 /* schemas */; };
 		2B90048E1C415F08629B0F65 /* remora in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 00A12A4D5662F66E68A846F4 /* remora */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		36942A6BC008F4DCAE232FCF /* PromptCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4B73C5B05D6A343D4717514 /* PromptCommands.swift */; };
 		3DD3F2D30298024A67E8AA6A /* RemoraControl in Frameworks */ = {isa = PBXBuildFile; productRef = 60133FC969A2D683DBDC1397 /* RemoraControl */; };
 		443519283476C4C1AC50560F /* VNCSession in Frameworks */ = {isa = PBXBuildFile; productRef = 78B73A027DFFF0DF2A211A18 /* VNCSession */; };
-		7943F21C2B787C5DD67C6E30 /* ScreenCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6681F072D5A435B89C65498 /* ScreenCommands.swift */; };
+		4FD414449B04E6DCC925D0CB /* Commands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0359AEEB1921105F23428EEC /* Commands.swift */; };
 		79C8EC8A96F642E22E777B31 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 026759D5C5B595F47B021E89 /* Sparkle */; };
-		924B46096561BCA50859EE48 /* AgentName.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA418E92D1E2E401983629E4 /* AgentName.swift */; };
-		A791380DFFB1D7C1FCEFADC2 /* SessionCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 774002F2A34E21E2D626D880 /* SessionCommands.swift */; };
 		B1C9787A91AEA39CBD37D6CA /* RemoraCore in Frameworks */ = {isa = PBXBuildFile; productRef = F4412091013E9923095E958D /* RemoraCore */; };
-		B4A08E7BD7FDC5A9DDA0BC35 /* InputCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDC9A14AD4B548E7D634FC98 /* InputCommands.swift */; };
 		BC282B680631E3344190DDDB /* RemoraCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = B508BCE9DE4C6DC56D8AA602 /* RemoraCommand.swift */; };
 		BDE8D1D89FD473F62EB7E3C2 /* ApplicationClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032183C95484016E7FA4168D /* ApplicationClient.swift */; };
 		BF043928244705CEE24238D0 /* licenses in Resources */ = {isa = PBXBuildFile; fileRef = C5EC201A8ADAB7EA85ABF992 /* licenses */; };
 		BF3629BE785DAD332249FF76 /* RDPSession in Frameworks */ = {isa = PBXBuildFile; productRef = CEE650B072CCF9E151EF611A /* RDPSession */; };
 		DA3C773AD4CF29259B8F1BE8 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = 3F0067FBBEC140EDB05ACBCB /* ArgumentParser */; };
-		E03EDE23E73F6310DE1E7FF1 /* ConnectionCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32288A5FADB0939E34A8C07D /* ConnectionCommands.swift */; };
-		E314C4C3BC51A2B84C43CFA5 /* SettingsCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 138AE6D8487D62E879520635 /* SettingsCommands.swift */; };
 		E9111E3861BEE04603B7723C /* RemoraControl in Frameworks */ = {isa = PBXBuildFile; productRef = 6E81E453A5FACCD885723067 /* RemoraControl */; };
 		F879DE455522EBD7E56B4B76 /* SkillCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DC27472693A2B19F629E343 /* SkillCommands.swift */; };
 /* End PBXBuildFile section */
@@ -57,19 +51,13 @@
 /* Begin PBXFileReference section */
 		00A12A4D5662F66E68A846F4 /* remora */ = {isa = PBXFileReference; includeInIndex = 0; path = remora; sourceTree = BUILT_PRODUCTS_DIR; };
 		032183C95484016E7FA4168D /* ApplicationClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationClient.swift; sourceTree = "<group>"; };
+		0359AEEB1921105F23428EEC /* Commands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Commands.swift; sourceTree = "<group>"; };
 		12FB130BF0551E261824DF90 /* schemas */ = {isa = PBXFileReference; lastKnownFileType = folder; path = schemas; sourceTree = SOURCE_ROOT; };
-		138AE6D8487D62E879520635 /* SettingsCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCommands.swift; sourceTree = "<group>"; };
-		32288A5FADB0939E34A8C07D /* ConnectionCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionCommands.swift; sourceTree = "<group>"; };
 		4DC27472693A2B19F629E343 /* SkillCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillCommands.swift; sourceTree = "<group>"; };
-		774002F2A34E21E2D626D880 /* SessionCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionCommands.swift; sourceTree = "<group>"; };
 		B508BCE9DE4C6DC56D8AA602 /* RemoraCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoraCommand.swift; sourceTree = "<group>"; };
-		B6681F072D5A435B89C65498 /* ScreenCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenCommands.swift; sourceTree = "<group>"; };
-		BA418E92D1E2E401983629E4 /* AgentName.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentName.swift; sourceTree = "<group>"; };
-		C1DA8E222592E8458A63660D /* ClipboardCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClipboardCommands.swift; sourceTree = "<group>"; };
 		C5EC201A8ADAB7EA85ABF992 /* licenses */ = {isa = PBXFileReference; lastKnownFileType = folder; name = licenses; path = Vendor/licenses; sourceTree = SOURCE_ROOT; };
-		CDC9A14AD4B548E7D634FC98 /* InputCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputCommands.swift; sourceTree = "<group>"; };
+		CB1F4C43E265F921CCF85AE2 /* Help.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Help.swift; sourceTree = "<group>"; };
 		E3C547F7F1E1AEA0842A1FA7 /* Remora.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Remora.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		F4B73C5B05D6A343D4717514 /* PromptCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptCommands.swift; sourceTree = "<group>"; };
 		F54EA48F30A2A5C79C170AE7 /* RemoraKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = RemoraKit; path = Packages/RemoraKit; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
@@ -147,16 +135,10 @@
 		56F0691862A0747BF0D09712 /* RemoraCLI */ = {
 			isa = PBXGroup;
 			children = (
-				BA418E92D1E2E401983629E4 /* AgentName.swift */,
 				032183C95484016E7FA4168D /* ApplicationClient.swift */,
-				C1DA8E222592E8458A63660D /* ClipboardCommands.swift */,
-				32288A5FADB0939E34A8C07D /* ConnectionCommands.swift */,
-				CDC9A14AD4B548E7D634FC98 /* InputCommands.swift */,
-				F4B73C5B05D6A343D4717514 /* PromptCommands.swift */,
+				0359AEEB1921105F23428EEC /* Commands.swift */,
+				CB1F4C43E265F921CCF85AE2 /* Help.swift */,
 				B508BCE9DE4C6DC56D8AA602 /* RemoraCommand.swift */,
-				B6681F072D5A435B89C65498 /* ScreenCommands.swift */,
-				774002F2A34E21E2D626D880 /* SessionCommands.swift */,
-				138AE6D8487D62E879520635 /* SettingsCommands.swift */,
 				4DC27472693A2B19F629E343 /* SkillCommands.swift */,
 			);
 			path = RemoraCLI;
@@ -299,7 +281,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "sed -e \"s/^name: remora$/name: $REMORA_COMMAND/\" -e \"s/\\`remora/\\`$REMORA_COMMAND/g\" \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+			shellScript = "sed -e \"s/^name: remora$/name: $REMORA_COMMAND/\" -e \"s/\\`remora/\\`$REMORA_COMMAND/g\" -e \"s|/Applications/Remora.app/|/Applications/$REMORA_NAME.app/|g\" \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
 		};
 		512B769278C98AA32BA65E82 /* Check agent help */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -329,16 +311,10 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				924B46096561BCA50859EE48 /* AgentName.swift in Sources */,
 				BDE8D1D89FD473F62EB7E3C2 /* ApplicationClient.swift in Sources */,
-				184B1CDBC2176E82003D8FF3 /* ClipboardCommands.swift in Sources */,
-				E03EDE23E73F6310DE1E7FF1 /* ConnectionCommands.swift in Sources */,
-				B4A08E7BD7FDC5A9DDA0BC35 /* InputCommands.swift in Sources */,
-				36942A6BC008F4DCAE232FCF /* PromptCommands.swift in Sources */,
+				4FD414449B04E6DCC925D0CB /* Commands.swift in Sources */,
+				188AA1D6411AB77B2F4600FA /* Help.swift in Sources */,
 				BC282B680631E3344190DDDB /* RemoraCommand.swift in Sources */,
-				7943F21C2B787C5DD67C6E30 /* ScreenCommands.swift in Sources */,
-				A791380DFFB1D7C1FCEFADC2 /* SessionCommands.swift in Sources */,
-				E314C4C3BC51A2B84C43CFA5 /* SettingsCommands.swift in Sources */,
 				F879DE455522EBD7E56B4B76 /* SkillCommands.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

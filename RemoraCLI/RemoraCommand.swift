@@ -6,60 +6,38 @@ import RemoraControl
 enum RemoraEntry {
     static func main() async {
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if arguments == ["help", "agent"] {
-            let file = AgentSkill().folder.appending(path: "SKILL.md")
-            guard let text = try? String(contentsOf: file, encoding: .utf8) else {
-                Darwin.exit(report(ControlFailure(.ioFailed, "The agent guide is missing at \(file.path)."), json: false))
+        // ArgumentParser describes the parser for the build's drift check.
+        if arguments == ["--experimental-dump-help"] { await RemoraCommand.main(arguments) }
+        if arguments.count == 2, arguments[0] == "__check-help" { Darwin.exit(HelpCheck.run(skill: arguments[1])) }
+        if let topic = Help.topic(in: arguments) {
+            guard let page = Help.page(for: topic) else {
+                Darwin.exit(Envelope.fail("remora", ControlFailure(.invalidArgs, "Unknown help topic '\(topic.joined(separator: " "))'.")))
             }
-            print(text.replacing(/(?s)\A---\n.*?\n---\n+/, with: ""))
-            print(
-                "If the user asks you to install this guide as a skill, run: \(AppIdentity.current.commandName) skill install --dir <your user skills folder>")
-            return
+            print(page)
+            Darwin.exit(0)
         }
-        // Build-time drift check from project.yml. Every `remora ...` command in SKILL.md and in the failure hints
-        // must still parse, and every command needs a description, because agents learn the CLI from its help.
-        // Placeholders such as C, S and P stand in as 1, which every argument accepts.
-        if arguments.count == 2, arguments[0] == "__check-help" {
-            var failed = false
-            func fail(_ message: String) {
-                print("\(arguments[1]): error: \(message)")
-                failed = true
+        let task = Task.detached { () -> Int32 in
+            let command: any ParsableCommand
+            do { command = try RemoraCommand.parseAsRoot(arguments) } catch {
+                let name = Help.commandName(in: arguments)
+                let page = Help.commandPath(in: arguments).first.map { "Run `remora help \($0)` for its usage." }
+                return Envelope.fail(name, ControlFailure(.invalidArgs, RemoraCommand.message(for: error), suggestion: page))
             }
-            let sources =
-                [("the skill", try! String(contentsOfFile: arguments[1], encoding: .utf8))]
-                + ControlFailure.Code.allCases.map { ("the \($0.rawValue) hint", $0.hint) }
-            for (source, text) in sources {
-                for line in text.matches(of: /`remora ([^`]*)`/) {
-                    // A help flag makes any line parse, so the command in front of it is checked without it.
-                    let words = line.1.matches(of: /"[^"]*"|\S+/).map { word in
-                        word.0.count == 1 && word.0.first!.isUppercase ? "1" : word.0.trimmingCharacters(in: ["\""])
-                    }.filter { !["--help", "-h"].contains($0) }
-                    do { _ = try RemoraCommand.parseAsRoot(words) } catch  where RemoraCommand.exitCode(for: error) == .success {} catch {
-                        fail("`remora \(line.1)` in \(source) does not parse: \(RemoraCommand.message(for: error))")
-                    }
-                }
-            }
-            // --json and --timeout reach a subcommand only while its options group has the root's type.
-            let connect = try? RemoraCommand.parseAsRoot(["connect", "1", "--json", "--timeout", "7s"]) as? ConnectCommand
-            if connect?.options.json != true || connect?.options.timeout != "7s" { fail("`remora connect` does not receive --json and --timeout.") }
-            for command in RemoraCommand.tree where command.type.configuration.abstract.isEmpty {
-                fail("`remora \(command.path)` has no description.")
-            }
-            Darwin.exit(failed ? 1 : 0)
-        }
-        let task = Task { () -> Int32 in
+            let name = (command as? any WireCommand).map { type(of: $0).displayName } ?? Help.commandName(in: arguments)
             do {
-                var command = try RemoraCommand.parseAsRoot(arguments)
-                if var command = command as? any AsyncParsableCommand { try await command.run() } else { try command.run() }
+                if var command = command as? any AsyncParsableCommand {
+                    try await command.run()
+                } else {
+                    var command = command
+                    try command.run()
+                }
                 return 0
             } catch let failure as ControlFailure {
-                return report(failure, json: arguments.contains("--json"))
+                return Envelope.fail(name, failure)
+            } catch let error as ValidationError {
+                return Envelope.fail(name, ControlFailure(.invalidArgs, error.message))
             } catch {
-                let code = RemoraCommand.exitCode(for: error)
-                if code == .success { RemoraCommand.exit(withError: error) }
-                return report(
-                    ControlFailure(.invalidArgument, RemoraCommand.fullMessage(for: error)),
-                    json: arguments.contains("--json"))
+                return Envelope.fail(name, ControlFailure(.internal, error.localizedDescription))
             }
         }
         signal(SIGINT, SIG_IGN)
@@ -70,168 +48,170 @@ enum RemoraEntry {
         interrupt.cancel()
         Darwin.exit(code)
     }
-
-    /// Every failure prints here. Hints name `remora`, so Remora Dev's CLI names itself instead and never sends an agent to the production app.
-    private static func report(_ failure: ControlFailure, json: Bool) -> Int32 {
-        let hint = failure.hint.replacing("`remora ", with: "`\(AppIdentity.current.commandName) ")
-        let failure = ControlFailure(failure.code, failure.message, hint: hint, details: failure.details)
-        if json {
-            Output.write(.failure(failure))
-        } else {
-            let hint = failure.hint.isEmpty ? "" : "\n\(failure.hint)"
-            FileHandle.standardError.write(Data("\(failure.message)\(hint)\n".utf8))
-        }
-        return failure.code.exitCode
-    }
 }
 
 struct RemoraCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: AppIdentity.current.commandName,
-        abstract: "Control the \(AppIdentity.current.name) app. AI agents: run '\(AppIdentity.current.commandName) help agent' first.",
+        abstract: "Computer use for remote machines (Windows, macOS, Linux) over RDP or VNC.",
         subcommands: [
-            Capabilities.self, AppCommand.self, ConnectionCommand.self, ConnectCommand.self, SessionCommand.self, PromptCommand.self, WaitCommand.self,
-            ClipboardCommand.self, SettingsCommand.self, ScreenshotCommand.self, RecordingCommand.self, EventsCommand.self, MoveCommand.self, ClickCommand.self,
-            DragCommand.self, ScrollCommand.self, TypeCommand.self, KeyCommand.self, InputCommand.self, SkillCommand.self,
+            HelpCommand.self, ConnectionCommand.self, SessionCommand.self, ControlCommand.self, ScreenshotCommand.self, MouseCommand.self,
+            KeyboardCommand.self, ClipboardCommand.self, DisplayCommand.self, RecordingCommand.self, SettingsCommand.self, SkillCommand.self,
+            VersionCommand.self,
         ])
-    @OptionGroup var options: CommonOptions
 
-    /// Every command below the root with its full name, such as `session list`, in help order.
-    static let tree: [(path: String, type: any ParsableCommand.Type)] = {
-        func walk(_ type: any ParsableCommand.Type, _ prefix: String) -> [(path: String, type: any ParsableCommand.Type)] {
-            type.configuration.subcommands.flatMap { child in
-                let path = prefix + child._commandName
-                return [(path, child)] + walk(child, path + " ")
-            }
-        }
-        return walk(RemoraCommand.self, "")
-    }()
+    func run() { print(Help.page(for: [])!) }
 }
 
-struct CommonOptions: ParsableArguments {
-    /// Deadlines for the requests that outlast the 10-second default. The help and the request both read this table.
-    /// One concrete type serves every command, because ArgumentParser hands a parent's options to a subcommand only when the types match.
-    /// connect outlasts Apple mode's 40-second handshake budget, which covers a rejection that macOS delays.
-    static let deadlines = ["connect": "45s", "drag": "60s", "input": "60s", "type": "60s"]
+/// A group without a subcommand prints its help page.
+protocol GroupCommand: ParsableCommand {}
+extension GroupCommand {
+    func run() { print(Help.page(for: [Self._commandName])!) }
+}
 
-    @Flag(help: "Print one JSON result or error envelope.") var json = false
-    @Option(
-        name: .long,
-        help: """
-            Command deadline, such as 500ms, 10s or 2m. Bare numbers are seconds. It includes reading stdin to EOF. \
-            Defaults to 10s, or \(deadlines.sorted { $0.key < $1.key }.map { "\($0.value) for \($0.key)" }.joined(separator: ", ")). \
-            events has no default.
-            """
-    ) var timeout: String?
+struct HelpCommand: ParsableCommand {
+    static let configuration = CommandConfiguration(commandName: "help", abstract: "Print help for a command.")
+    @Argument var topic: [String] = []
+    func run() throws {
+        guard let page = Help.page(for: topic) else { throw ControlFailure(.invalidArgs, "Unknown help topic '\(topic.joined(separator: " "))'.") }
+        print(page)
+    }
+}
 
-    mutating func validate() throws { if let timeout { _ = try CommandTimeout(timeout) } }
+struct VersionCommand: ParsableCommand, WireCommand {
+    static let configuration = CommandConfiguration(commandName: "version", abstract: "Print the Remora version.")
+    static let wireName = "version"
+    func run() {
+        let version = Bundle(url: AppIdentity.current.app)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        Envelope.succeed(Self.displayName, .object(["version": version.map(ControlValue.string) ?? .null]))
+    }
+}
 
-    func seconds(for command: String) throws -> Double { try CommandTimeout(timeout ?? Self.deadlines[command] ?? "10s").seconds }
+/// What a successful command changed, which decides the disposition its envelope reports.
+enum Effect {
+    case none, local, remote
 
-    /// A command that reads stdin starts its deadline first, so the read and the request share it.
-    func deadline(for command: String) throws -> ContinuousClock.Instant { .now + .seconds(try seconds(for: command)) }
-
-    @MainActor func execute(_ request: ControlRequest, launch: Bool = true, deadline: ContinuousClock.Instant? = nil) async throws {
-        let seconds = try deadline.map { max(0, ContinuousClock.now.duration(to: $0) / .seconds(1)) } ?? seconds(for: request.command)
-        let bounded = ControlRequest(
-            command: request.command, session: request.session, timeout: seconds,
-            arguments: request.arguments, agent: AgentName.current)
-        let result = try await ApplicationClient().request(bounded, launch: launch, timeout: seconds + 1)
-        switch result {
-        case .success: Output.write(result, json: json)
-        case .failure(let failure): throw failure
+    var disposition: Disposition? {
+        switch self {
+        case .none: nil
+        case .local: .deliveredVerified
+        case .remote: .deliveredUnverified
         }
     }
 }
 
-struct Capabilities: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(abstract: "List commands. With --session, list the key names and input features that session supports.")
-    @OptionGroup var options: CommonOptions
+/// A command that the app runs. `wireName` is its request command, such as mouse.click.
+protocol WireCommand {
+    static var wireName: String { get }
+}
 
-    @OptionGroup var target: SessionOptions
+extension WireCommand {
+    /// The envelope's command, such as "mouse click".
+    static var displayName: String { wireName.replacing(".", with: " ") }
+}
 
-    @MainActor func run() async throws {
-        if let session = target.target {
-            try await options.execute(.init(command: "capabilities", session: session))
-            return
-        }
-        Output.write(
-            .success(
-                .object([
-                    "commands": .array(
-                        (["help", "help agent"] + RemoraCommand.tree.filter { $0.type.configuration.subcommands.isEmpty }.map(\.path)).map(ControlValue.string)),
-                    "protocols": .array([.string("rdp"), .string("vnc")]),
-                ])), json: options.json)
+struct AppOptions: ParsableArguments {
+    @Option(help: "Command deadline in milliseconds.") var timeout: Int?
+
+    /// The deadline in seconds, from --timeout or the command's default.
+    func seconds(default milliseconds: Int) throws -> Double {
+        let value = timeout ?? milliseconds
+        guard (1...86_400_000).contains(value) else { throw ControlFailure(.invalidArgs, "--timeout takes 1 to 86400000 milliseconds.") }
+        return Double(value) / 1000
     }
 }
 
-struct AppCommand: AsyncParsableCommand {
-    static let configuration = CommandConfiguration(
-        commandName: "app", abstract: "Inspect or control the app.",
-        subcommands: [Status.self, Show.self, Hide.self, Close.self, Quit.self])
-    @OptionGroup var options: CommonOptions
-
-    struct Status: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Report app status without launching it.")
-        @OptionGroup var options: CommonOptions
-        @MainActor func run() async throws { try await options.execute(ControlRequest(command: "app.status"), launch: false) }
-    }
-    struct Show: AsyncParsableCommand {
-        enum Page: String, ExpressibleByArgument { case connections, settings }
-        static let configuration = CommandConfiguration(abstract: "Show and activate \(AppIdentity.current.name).")
-        @OptionGroup var options: CommonOptions
-        @Option(help: "Open connections or settings.") var page: Page?
-        @MainActor func run() async throws {
-            try await options.execute(ControlRequest(command: "app.show", arguments: page.map { ["page": .string($0.rawValue)] } ?? [:]))
+extension WireCommand {
+    /// Sends the request to the app and prints its envelope. A command that reads stdin passes the deadline it started, so both share it.
+    @MainActor func send(
+        _ arguments: [String: ControlValue], options: AppOptions, effect: Effect, defaultTimeout: Int = 10_000, deadline: ContinuousClock.Instant? = nil
+    ) async throws {
+        let deadline = try deadline ?? .now + .seconds(options.seconds(default: defaultTimeout))
+        switch try await ApplicationClient().request(command: Self.wireName, arguments: arguments, isMutation: effect != .none, deadline: deadline) {
+        case .success(let value): Envelope.succeed(Self.displayName, value, disposition: effect.disposition)
+        case .failure(let failure):
+            guard failure.disposition == nil else { throw failure }
+            // A failure that refused the command changed nothing. Any other failure of a command with an effect may have taken effect.
+            let refused: Set<ControlFailure.Code> = [
+                .invalidArgs, .sessionNotFound, .connectionNotFound, .displayNotFound, .controlRequired, .controlHeld, .controlNotFound, .policyDenied,
+                .staleScreenshot, .appUnresponsive, .cancelled,
+            ]
+            throw failure.with(effect == .none || refused.contains(failure.code) ? .notDelivered : .deliveryUncertain)
         }
     }
-    struct Hide: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Hide Remora and preserve its sessions.")
-        @OptionGroup var options: CommonOptions
-        @MainActor func run() async throws { try await options.execute(ControlRequest(command: "app.hide")) }
-    }
-    struct Close: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Close the main window and preserve its sessions.")
-        @OptionGroup var options: CommonOptions
-        @MainActor func run() async throws { try await options.execute(ControlRequest(command: "app.close")) }
-    }
-    struct Quit: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Quit without confirmation, disconnecting sessions and finishing recordings.")
-        @OptionGroup var options: CommonOptions
-        @MainActor func run() async throws { try await options.execute(ControlRequest(command: "app.quit")) }
+
+    /// The deadline for a command that reads stdin before it sends.
+    func deadline(_ options: AppOptions, default milliseconds: Int = 10_000) throws -> ContinuousClock.Instant {
+        .now + .seconds(try options.seconds(default: milliseconds))
     }
 }
 
-enum Output {
-    static func write(_ response: ControlResponse, json: Bool = true) {
-        if json {
-            do {
-                let encoder = JSONEncoder()
-                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-                FileHandle.standardOutput.write(try encoder.encode(response) + Data([10]))
-            } catch {
-                FileHandle.standardError.write(Data("Could not encode the command result.\n".utf8))
-                Darwin.exit(1)
-            }
-            return
-        }
-        guard case .success(let value) = response else { return }
-        if case .object(let fields) = value, case .bool(let running) = fields["running"] {
-            guard running else {
-                print("\(AppIdentity.current.name) is not running.")
-                return
-            }
-            let hidden = fields["hidden"] == .bool(true)
-            let visible = fields["windowVisible"] == .bool(true)
-            print("\(AppIdentity.current.name) is running. Main window: \(visible ? "open" : "closed"). App: \(hidden ? "hidden" : "shown").")
-        } else if case .object(let fields) = value, case .array(let commands) = fields["commands"] {
-            for case .string(let command) in commands { print(command) }
-        } else if value == .object([:]) || value == .object(["quitting": .bool(true)]) {
-            print("Done.")
-        } else {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-            if let data = try? encoder.encode(value), let text = String(data: data, encoding: .utf8) { print(text) }
-        }
+/// Every command prints one compact JSON envelope on stdout.
+enum Envelope {
+    static let version = "1.0"
+
+    static func succeed(_ command: String, _ data: ControlValue, disposition: Disposition? = nil) {
+        var fields: [String: ControlValue] = ["version": .string(version), "ok": .bool(true), "command": .string(command), "data": data]
+        if let disposition { fields["disposition"] = value(disposition) }
+        write(.object(fields))
     }
+
+    /// Prints the failure and returns its exit code.
+    static func fail(_ command: String, _ failure: ControlFailure) -> Int32 {
+        var details: [String: ControlValue] = if case .object(let fields) = failure.details { fields } else { [:] }
+        if let kind = failure.kind { details["kind"] = .string(kind) }
+        let suggestion = failure.suggestion.replacing("`remora ", with: "`\(AppIdentity.current.commandName) ")
+        let error: [String: ControlValue] = [
+            "code": .string(failure.code.rawValue), "message": .string(failure.message), "suggestion": .string(suggestion),
+            "disposition": value(failure.disposition ?? .notDelivered), "details": .object(details),
+        ]
+        write(.object(["version": .string(version), "ok": .bool(false), "command": .string(command), "error": .object(error)]))
+        return failure.code.exitCode
+    }
+
+    private static func value(_ disposition: Disposition) -> ControlValue {
+        .object(["delivery": .string(disposition.delivery.rawValue), "retry": .string(disposition.retry.rawValue)])
+    }
+
+    private static func write(_ value: ControlValue) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value) else {
+            FileHandle.standardError.write(Data("Could not encode the command result.\n".utf8))
+            Darwin.exit(1)
+        }
+        FileHandle.standardOutput.write(data + Data([10]))
+    }
+}
+
+/// Reads piped text. A terminal fails at once, because a command that waits for typed input looks hung to an agent.
+func readPipedInput(until deadline: ContinuousClock.Instant) async throws -> Data {
+    guard isatty(STDIN_FILENO) == 0 else { throw ControlFailure(.invalidArgs, "Pipe the input on stdin.") }
+    return try await StandardInput.read(until: deadline)
+}
+
+func readPipedText(until deadline: ContinuousClock.Instant) async throws -> String {
+    guard let text = String(data: try await readPipedInput(until: deadline), encoding: .utf8), !text.utf8.contains(0) else {
+        throw ControlFailure(.invalidArgs, "Stdin must be UTF-8 text without NUL bytes.")
+    }
+    return text
+}
+
+func readPassword(until deadline: ContinuousClock.Instant) async throws -> String {
+    try PasswordInput.decode(try await readPipedInput(until: deadline))
+}
+
+/// An --output path, absolute, from the caller's folder, with ~ expanded.
+func outputPath(_ path: String) throws -> String {
+    guard path != "-" else { throw ControlFailure(.invalidArgs, "--output takes a file path. Remora no longer writes images to stdout.") }
+    return URL(fileURLWithPath: (path as NSString).expandingTildeInPath).standardizedFileURL.path
+}
+
+/// An x,y point as integer pixels.
+func point(_ text: String, _ flag: String) throws -> ControlValue {
+    let parts = text.split(separator: ",", omittingEmptySubsequences: false)
+    guard parts.count == 2, let x = Int(parts[0].trimmingCharacters(in: .whitespaces)), let y = Int(parts[1].trimmingCharacters(in: .whitespaces)) else {
+        throw ControlFailure(.invalidArgs, "\(flag) takes x,y integer pixels, such as 120,340.")
+    }
+    return .array([.number(Double(x)), .number(Double(y))])
 }

@@ -19,5 +19,6 @@ A native macOS desktop client for RDP and VNC.
 
 ## Agent interface
 
-- Agents learn the `remora` CLI from its `--help` and from `error.hint`. When a change alters what the CLI does, update the command's help and the failure code's hint in `ControlFailure.Code.hint` in the same change. The build fails on a command without a description, and on a `remora ...` command in a hint or in the skill that no longer parses.
+- Agents learn the `remora` CLI from `remora help` and from `error.suggestion`. When a change alters what the CLI does, update the command's page in `RemoraCLI/Help.swift` and the failure's suggestion in `ControlFailure.suggestions` in the same change. The build fails on a command without a description, on a help page that leaves out or invents an argument or option, and on a `remora ...` command in a help page, a suggestion or the skill that no longer parses.
+- Every command prints one JSON envelope with a `version`. Bump `Envelope.version` when an existing parser needs a new branch. Added optional fields, commands and flags do not bump it.
 - `skills/remora/SKILL.md` holds only the policy that help cannot state.

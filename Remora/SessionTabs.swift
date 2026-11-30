@@ -18,13 +18,12 @@ final class SessionTabs {
         /// The tab's desktop has the keyboard of the active key window.
         var isKeyboardCaptured = false
         var control = SessionControl.State.idle
-        /// The command-line program that last took control.
+        /// The client that holds or last held control.
         var agentName = ""
         /// The shown remote display's name, or nil while the remote reports at most one display.
         var display: String?
     }
 
-    @ObservationIgnored var onControlEvent: ((String, SessionViewController, ControlValue?) -> Void)?
     /// Called when a connected session's last-connected date could not be saved.
     @ObservationIgnored var onStoreFailure: ((any Error) -> Void)?
     private(set) var tabs: [Tab] = []
@@ -35,7 +34,6 @@ final class SessionTabs {
     @ObservationIgnored private var sessions: [UUID: SessionViewController] = [:]
     @ObservationIgnored private var closingCaptures: [UUID: SessionCapture] = [:]
     @ObservationIgnored private let connectionStore: ConnectionStore
-    @ObservationIgnored private(set) var resolvedPrompts: [UUID] = []
     @ObservationIgnored private let credentialStore: CredentialStore
 
     init(connectionStore: ConnectionStore, credentialStore: CredentialStore) {
@@ -88,24 +86,24 @@ final class SessionTabs {
     }
 
     /// Opens or reuses a tab. Background callers leave selection unchanged. Ended tabs reconnect in place.
-    /// The command line passes its program's label as `agent`. Returns true when it started a new session.
+    /// The command line passes `commandLine`. Returns true when it started a new session attempt.
     @discardableResult
-    func open(_ connection: Connection, select shouldSelect: Bool = true, agent: String? = nil, resolution: ConnectionResolution? = nil) throws -> Bool {
+    func open(_ connection: Connection, select shouldSelect: Bool = true, commandLine: Bool = false, resolution: ConnectionResolution? = nil) throws -> Bool {
         let id = connection.id
         if let existing = sessions[id] {
             if existing.state.isLive, !connection.hasSameAccount(as: existing.attemptConnection) {
                 throw ControlFailure(
-                    .sessionExists, "This profile has an active session for a different account.",
-                    hint: "Disconnect the existing session before connecting to the edited profile.")
+                    .actionFailed, kind: "session_exists", "This profile has an active session for a different account.",
+                    suggestion: "End the existing session before connecting to the edited profile.", disposition: .notDelivered)
             }
             if shouldSelect { select(id) }
             guard !existing.state.isLive else { return false }
             existing.update(connection)
             // The command line starting someone else's ended tab again keeps who opened it and its resolution.
-            if agent != nil, resolution == nil {
+            if commandLine, resolution == nil {
                 existing.reconnect()
             } else {
-                existing.configureCommandLine(agent: agent, resolution: resolution)
+                existing.configureCommandLine(commandLine, resolution: resolution)
                 existing.start()
             }
             return true
@@ -133,32 +131,30 @@ final class SessionTabs {
             onAttentionChange: { [weak self] attention in self?.update(id) { $0.needsAttention = attention } },
             onKeyboardCaptureChange: { [weak self] captured in self?.update(id) { $0.isKeyboardCaptured = captured } },
             onClose: { [weak self] in self?.close(id) },
-            onPromptResolved: { [weak self] prompt in
-                guard let self else { return }
-                resolvedPrompts.append(prompt)
-                if resolvedPrompts.count > 64 { resolvedPrompts.removeFirst() }
-            },
             onRememberCredentials: { [weak self] attempt, credentials in
-                guard let self else { throw ControlFailure(.appUnavailable, "Remora is stopping.") }
+                guard let self else { throw ControlFailure(.appUnresponsive, "Remora is stopping.") }
                 try reloadConnections()
                 guard
                     let current = connectionStore.connections.first(where: { $0.id == id })
                 else {
-                    throw ControlFailure(.notFound, "The saved connection was deleted.")
+                    throw ControlFailure(.connectionNotFound, "The saved connection was deleted.")
                 }
                 guard attempt.hasSameAccount(as: current) else {
-                    throw ControlFailure(.storeFailed, "The saved account changed during this attempt.", hint: "Reconnect to the current saved profile.")
+                    throw ControlFailure(
+                        .actionFailed, kind: "store_failed", "The saved account changed during this attempt.",
+                        suggestion: "Start the session again to use the current saved profile.")
                 }
                 let updated = try ConnectionPatch(username: credentials.username, domain: credentials.domain).applying(to: current)
                 do { try connectionStore.update(updated, replacingPassword: true) } catch {
-                    throw ControlFailure(.storeFailed, "Could not save account metadata.")
+                    throw ControlFailure(.actionFailed, kind: "store_failed", "Could not save account metadata.")
                 }
                 self.update(updated)
                 do {
                     try connectionStore.setPassword(credentials.password, for: updated, using: credentialStore)
                 } catch {
                     throw ControlFailure(
-                        .credentialFailed, "Account metadata was saved, but the password operation failed.", details: .object(["recordSaved": .bool(true)]))
+                        .actionFailed, kind: "credential_failed", "Account metadata was saved, but the password operation failed.",
+                        details: .object(["record_saved": .bool(true)]))
                 }
             }
         )
@@ -166,13 +162,8 @@ final class SessionTabs {
         tabs.append(Tab(id: id, title: connection.name, state: session.state))
         if shouldSelect { select(id) }
         session.onDisplayChange = { [weak self] display in self?.update(id) { $0.display = display } }
-        session.configureCommandLine(agent: agent, resolution: resolution)
+        session.configureCommandLine(commandLine, resolution: resolution)
         session.start()
-        session.onControlEvent = { [weak self, weak session] type, data in
-            guard let session else { return }
-            self?.onControlEvent?(type, session, data)
-        }
-        onControlEvent?("session.state", session, nil)
         return true
     }
 
@@ -221,7 +212,6 @@ final class SessionTabs {
             let token = UUID()
             closingCaptures[token] = capture
             session.close()
-            onControlEvent?("session.state", session, .object(["session": .string(session.attemptID.uuidString), "state": .string("closed")]))
             Task { [self] in
                 await capture.stopRecording()
                 closingCaptures[token] = nil

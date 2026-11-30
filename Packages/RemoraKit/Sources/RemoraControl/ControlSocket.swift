@@ -11,8 +11,8 @@ public struct ControlEndpoint: Sendable {
         path = AppIdentity.current.supportDirectory.appending(path: "control.sock").path
         guard path.utf8.count < 104 else {
             throw ControlFailure(
-                .unsupported, "The control socket path \(path) is \(path.utf8.count) bytes, and macOS allows at most 103.",
-                hint: "Use \(AppIdentity.current.name) from a user account whose home folder path is shorter.")
+                .actionNotSupported, "The control socket path \(path) is \(path.utf8.count) bytes, and macOS allows at most 103.",
+                suggestion: "Use \(AppIdentity.current.name) from a user account whose home folder path is shorter.")
         }
     }
 }
@@ -22,7 +22,10 @@ public struct ControlClient: Sendable {
     public let endpoint: ControlEndpoint
     public init(endpoint: ControlEndpoint) { self.endpoint = endpoint }
 
-    public func request(_ request: ControlRequest, timeout: Double, isMutation: Bool = true) async throws -> ControlResponse {
+    /// A failure before the request reached the app is not delivered. After that, a lost reply, timeout or cancel leaves a mutation's
+    /// outcome uncertain.
+    /// Connecting and sending must finish within `timeout`. The reply may take `replyGrace` longer, for an app that answers at its own deadline.
+    public func request(_ request: ControlRequest, timeout: Double, isMutation: Bool = true, replyGrace: Double = 0) async throws -> ControlResponse {
         let connection = NWConnection(to: .unix(path: endpoint.path), using: .tcp)
         let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
         var submitted = false
@@ -31,78 +34,35 @@ public struct ControlClient: Sendable {
             try await connect(connection, timeout: timeout)
             let data = try JSONEncoder().encode(request) + Data([10])
             guard data.count <= maximumLineSize else {
-                throw ControlFailure(.invalidArgument, "The request exceeds 1 MiB.")
+                throw ControlFailure(.invalidArgs, "The request exceeds 1 MiB.")
             }
             submitted = true
             try await send(data, on: connection, timeout: remaining(deadline))
-            let line = try await readLine(on: connection, timeout: remaining(deadline))
-            return try JSONDecoder().decode(ControlResponse.self, from: line)
-        } catch let error as ControlFailure where error.code == .timeout || error.code == .cancelled || error.code == .invalidArgument {
-            throw error
+            let line = try await readLine(on: connection, timeout: remaining(deadline) + replyGrace)
+            do { return try JSONDecoder().decode(ControlResponse.self, from: line) } catch {
+                throw ControlFailure(
+                    .internal, kind: "bad_reply", "The app replied in a format this command cannot read.",
+                    disposition: isMutation ? .deliveryUncertain : .notDelivered)
+            }
+        } catch let failure as ControlFailure where [.timeout, .cancelled, .invalidArgs].contains(failure.code) {
+            throw failure.with(submitted && isMutation ? .deliveryUncertain : .notDelivered)
+        } catch let failure as ControlFailure where failure.kind == "bad_reply" {
+            throw failure
         } catch {
-            let unknownOutcome = submitted && isMutation
+            guard submitted else { throw ControlFailure(.appUnresponsive, "The app control socket is unavailable.", disposition: .notDelivered) }
             throw ControlFailure(
-                submitted ? (unknownOutcome ? .outcomeUnknown : .ioFailed) : .appUnavailable,
-                submitted
-                    ? (unknownOutcome ? "The app reply was lost. The command may have completed." : "The app reply was lost.")
-                    : "The app control socket is unavailable.")
+                .internal, kind: "reply_lost", isMutation ? "The app reply was lost. The command may have completed." : "The app reply was lost.",
+                disposition: isMutation ? .deliveryUncertain : .notDelivered)
         }
     }
-    public func screenshot(_ request: ControlRequest, timeout: Double) async throws -> (ControlResponse, Data) {
-        let connection = NWConnection(to: .unix(path: endpoint.path), using: .tcp)
-        defer { connection.cancel() }
-        do {
-            try await connect(connection, timeout: timeout)
-            let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
-            try await send(try JSONEncoder().encode(request) + Data([10]), on: connection, timeout: remaining(deadline))
-            let reader = ControlReader(connection: connection)
-            let response = try JSONDecoder().decode(ControlResponse.self, from: await reader.line(timeout: remaining(deadline)))
-            if case .failure = response { return (response, Data()) }
-            guard case .success(.object(let fields)) = response, case .number(let count) = fields["byteLength"],
-                count > 0, count <= 256 * 1024 * 1024, count.rounded() == count
-            else {
-                throw ControlFailure(.ioFailed, "The screenshot reply has no valid PNG byte length.")
-            }
-            return (response, try await reader.bytes(Int(count), timeout: remaining(deadline)))
-        } catch let failure as ControlFailure { throw failure } catch {
-            throw ControlFailure(.ioFailed, "The screenshot transfer failed.")
-        }
-    }
-
-    public func events(_ request: ControlRequest, timeout: Double?, receive: @Sendable (ControlEvent) throws -> Void) async throws {
-        let connection = NWConnection(to: .unix(path: endpoint.path), using: .tcp)
-        defer { connection.cancel() }
-        do {
-            try await connect(connection, timeout: 10)
-            try await send(try JSONEncoder().encode(request) + Data([10]), on: connection, timeout: 10)
-            let reader = ControlReader(connection: connection)
-            let deadline = timeout.map { ContinuousClock.now.advanced(by: .seconds($0)) }
-            while true {
-                let line: Data
-                do { line = try await reader.line(timeout: deadline.map(remaining)) } catch is ControlStreamEnd { return }
-                if let response = try? JSONDecoder().decode(ControlResponse.self, from: line), case .failure(let failure) = response { throw failure }
-                try receive(JSONDecoder().decode(ControlEvent.self, from: line))
-            }
-        } catch let failure as ControlFailure { throw failure } catch {
-            throw ControlFailure(.ioFailed, "The event stream failed.")
-        }
-    }
-
 }
 
 /// An app operation can arrange cleanup only after its reply has reached the socket.
 public struct ControlReply: Sendable {
     public let response: ControlResponse
-    public let payload: Data?
-    public let events: AsyncThrowingStream<ControlEvent, any Error>?
     public let afterSend: (@Sendable () async -> Void)?
 
-    public init(
-        _ response: ControlResponse, payload: Data? = nil, events: AsyncThrowingStream<ControlEvent, any Error>? = nil,
-        afterSend: (@Sendable () async -> Void)? = nil
-    ) {
-        self.payload = payload
-        self.events = events
+    public init(_ response: ControlResponse, afterSend: (@Sendable () async -> Void)? = nil) {
         self.response = response
         self.afterSend = afterSend
     }
@@ -136,7 +96,7 @@ public actor ControlServer {
                 try FileManager.default.removeItem(atPath: endpoint.path)
             }
             if FileManager.default.fileExists(atPath: endpoint.path) {
-                throw ControlFailure(.ioFailed, "A control listener already uses \(endpoint.path).")
+                throw ControlFailure(.internal, kind: "io_failed", "A control listener already uses \(endpoint.path).")
             }
         }
         let parameters = NWParameters.tcp
@@ -189,23 +149,16 @@ public actor ControlServer {
                 let line = try await readLine(on: connection, timeout: 10)
                 let request: ControlRequest
                 do { request = try JSONDecoder().decode(ControlRequest.self, from: line) } catch {
-                    throw ControlFailure(.invalidArgument, "Invalid control request JSON or fields.")
+                    throw ControlFailure(.invalidArgs, "Invalid control request JSON or fields.")
                 }
                 let operation = Task {
                     let reply = await handler(request)
                     do {
-                        if let events = reply.events {
-                            for try await event in events {
-                                try await send(try JSONEncoder().encode(event) + Data([10]), on: connection, timeout: nil)
-                            }
-                        } else {
-                            try await send(try JSONEncoder().encode(reply.response) + Data([10]), on: connection, timeout: 10)
-                            if let payload = reply.payload { try await send(payload, on: connection, timeout: 10) }
-                        }
+                        try await send(try JSONEncoder().encode(reply.response) + Data([10]), on: connection, timeout: 10)
                     } catch { await sendFailure(error, on: connection) }
                     await reply.afterSend?()
                 }
-                // EOF cancels the complete operation, including streaming and demand cleanup.
+                // EOF cancels the complete operation, including demand cleanup.
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 1) { _, _, _, _ in operation.cancel() }
                 await operation.value
             } catch { await sendFailure(error, on: connection) }
@@ -262,11 +215,11 @@ private func receiveLine(
         if let newline = buffer.firstIndex(of: 10), newline < maximumLineSize {
             finish(.success(Data(buffer[..<newline])))
         } else if buffer.count >= maximumLineSize {
-            finish(.failure(ControlFailure(.invalidArgument, "The JSON line exceeds 1 MiB.")))
+            finish(.failure(ControlFailure(.invalidArgs, "The JSON line exceeds 1 MiB.")))
         } else if let error {
             finish(.failure(error))
         } else if complete {
-            finish(.failure(ControlFailure(.ioFailed, "The socket closed before a complete JSON line.")))
+            finish(.failure(ControlFailure(.internal, kind: "io_failed", "The socket closed before a complete JSON line.")))
         } else {
             receiveLine(on: connection, buffer: buffer, finish: finish)
         }
@@ -312,7 +265,7 @@ private final class NetworkOperation<Value: Sendable>: @unchecked Sendable {
                 start { operation.finish($0) }
             }
         } onCancel: {
-            operation.abort(ControlFailure(.cancelled, "The command was interrupted."))
+            operation.abort(ControlFailure.interrupted)
         }
     }
 
@@ -337,50 +290,8 @@ private final class NetworkOperation<Value: Sendable>: @unchecked Sendable {
     }
 }
 
-/// Retains bytes received past a JSON newline, including the start of a PNG payload.
-private actor ControlReader {
-    let connection: NWConnection
-    var buffer = Data()
-    init(connection: NWConnection) { self.connection = connection }
-
-    func line(timeout: Double?) async throws -> Data {
-        let deadline = timeout.map { ContinuousClock.now.advanced(by: .seconds($0)) }
-        while buffer.firstIndex(of: 10) == nil {
-            guard buffer.count < maximumLineSize else { throw ControlFailure(.ioFailed, "The JSON line exceeds 1 MiB.") }
-            do { try await receive(timeout: deadline.map(remaining)) } catch is ControlStreamEnd where !buffer.isEmpty {
-                throw ControlFailure(.ioFailed, "The control stream closed mid-line.")
-            }
-        }
-        let newline = buffer.firstIndex(of: 10)!
-        guard newline < maximumLineSize else { throw ControlFailure(.ioFailed, "The JSON line exceeds 1 MiB.") }
-        let line = Data(buffer[..<newline])
-        buffer.removeSubrange(...newline)
-        return line
-    }
-
-    func bytes(_ count: Int, timeout: Double) async throws -> Data {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(timeout))
-        while buffer.count < count { try await receive(timeout: remaining(deadline)) }
-        let data = Data(buffer.prefix(count))
-        buffer.removeFirst(count)
-        return data
-    }
-
-    private func receive(timeout: Double?) async throws {
-        let connection = connection
-        let data: Data = try await NetworkOperation.run(timeout: timeout, cancel: { connection.cancel() }) { finish in
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, error in
-                if let data, !data.isEmpty { finish(.success(data)) } else { finish(.failure(error ?? ControlStreamEnd())) }
-            }
-        }
-        buffer.append(data)
-    }
-}
-
-private struct ControlStreamEnd: Error {}
-
 private func sendFailure(_ error: any Error, on connection: NWConnection) async {
-    let failure = error as? ControlFailure ?? ControlFailure(.ioFailed, error.localizedDescription)
+    let failure = error as? ControlFailure ?? ControlFailure(.internal, kind: "io_failed", error.localizedDescription)
     if !Task.isCancelled, let data = try? JSONEncoder().encode(ControlResponse.failure(failure)) {
         try? await send(data + Data([10]), on: connection, timeout: 1)
     }

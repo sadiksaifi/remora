@@ -9,10 +9,12 @@ public struct AgentInputCapabilities: OptionSet, Sendable {
 }
 
 public enum AgentInputEvent: Sendable {
-    case key(PhysicalKey, down: Bool)
+    /// A secret key, such as a Return inside secret text, gives no key-press feedback.
+    case key(PhysicalKey, down: Bool, secret: Bool = false)
     case pointer(RemotePoint, PointerButtons)
     case wheel(WheelInput)
-    case unicode(Unicode.Scalar)
+    /// A secret character, such as from a password, is typed but never shown in key press feedback or recordings.
+    case unicode(Unicode.Scalar, secret: Bool = false)
     case pause
 }
 

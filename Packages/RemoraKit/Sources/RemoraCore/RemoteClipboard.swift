@@ -36,7 +36,7 @@ public struct RemoteClipboard: Sendable {
         public static func text(_ value: String) -> Self { .received([.text(value)]) }
     }
     public private(set) var status: Status = .notReady
-    private var revision: UInt64 = 0
+    public private(set) var revision: UInt64 = 0
 
     public init() {}
 

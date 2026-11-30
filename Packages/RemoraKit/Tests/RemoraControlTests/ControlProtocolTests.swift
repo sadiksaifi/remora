@@ -3,46 +3,37 @@ import Testing
 
 @testable import RemoraControl
 
-@Test func durationUnitsAndBounds() throws {
-    #expect(try CommandTimeout("250ms").seconds == 0.25)
-    #expect(try CommandTimeout("1.5s").seconds == 1.5)
-    #expect(try CommandTimeout("2m").seconds == 120)
-    #expect(try CommandTimeout("0").seconds == 0)
-    for invalid in ["-1", "nan", "inf", "1h", "", "1e3", "90000s"] {
-        #expect(throws: ControlFailure.self) { try CommandTimeout(invalid) }
-    }
-}
-
 @Test func requestsRejectUnknownOrMalformedFields() throws {
     let decoder = JSONDecoder()
-    let request = try decoder.decode(ControlRequest.self, from: Data(#"{"command":"app.show","arguments":{"page":"settings"}}"#.utf8))
-    #expect(request.arguments == ["page": .string("settings")])
-    #expect(request.agent == nil)
-    let encoded = try JSONEncoder().encode(ControlRequest(command: "key", arguments: ["chord": .string("Enter")], agent: "codex"))
-    #expect(try decoder.decode(ControlRequest.self, from: encoded).agent == "codex")
+    let request = try decoder.decode(ControlRequest.self, from: Data(#"{"command":"session.list","arguments":{"connection":"x"}}"#.utf8))
+    #expect(request.arguments == ["connection": .string("x")])
     for invalid in [
-        #"{"command":"app.quit","extra":true}"#, #"{"command":""}"#, #"{"command":"app.show","arguments":[]}"#, #"{"command":"app.show","session":42}"#,
-        #"{"command":"key","agent":7}"#,
+        #"{"command":"session.list","extra":true}"#, #"{"command":""}"#, #"{"command":"session.list","arguments":[]}"#,
+        #"{"command":"session.list","session":"x"}"#, #"{"command":"key","agent":"codex"}"#,
     ] {
         #expect(throws: (any Error).self) { try decoder.decode(ControlRequest.self, from: Data(invalid.utf8)) }
     }
 }
 
-@Test func failureWithoutItsOwnHintTakesTheCodesHint() {
-    #expect(ControlFailure(.notConnected, "The session is not connected.").hint == ControlFailure.Code.notConnected.hint)
-    #expect(ControlFailure(.notConnected, "The session is not connected.", hint: "Reconnect.").hint == "Reconnect.")
+@Test func failureTakesTheKindsSuggestionThenTheCodes() {
+    #expect(ControlFailure(.sessionNotReady, "Not ready.").suggestion == ControlFailure.suggestions["SESSION_NOT_READY"])
+    #expect(
+        ControlFailure(.sessionNotReady, kind: "not_connected", "Not connected.").suggestion == ControlFailure.suggestions["SESSION_NOT_READY/not_connected"])
+    #expect(ControlFailure(.sessionNotReady, kind: "unlisted", "Not ready.").suggestion == ControlFailure.suggestions["SESSION_NOT_READY"])
+    #expect(ControlFailure(.sessionNotReady, "Not ready.", suggestion: "Reconnect.").suggestion == "Reconnect.")
     // Every code an agent can act on names a next step. An interrupted command has none.
-    #expect(ControlFailure.Code.allCases.filter(\.hint.isEmpty) == [.cancelled])
+    #expect(ControlFailure.Code.allCases.filter { ControlFailure($0, "").suggestion.isEmpty } == [.cancelled])
 }
 
-@Test func envelopesUseOneResultOrError() throws {
-    let response = ControlResponse.failure(ControlFailure(.outcomeUnknown, "Reply lost.", hint: "Inspect app status."))
+@Test func failuresTravelWithKindAndDisposition() throws {
+    let failure = ControlFailure(.policyDenied, kind: "taken_over", "Taken over.", details: .object(["client": .string("codex")]), disposition: .notDelivered)
+    let response = ControlResponse.failure(failure)
     let object = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? [String: Any])
     #expect(object["ok"] as? Bool == false)
     #expect(object["result"] == nil)
-    let error = try #require(object["error"] as? [String: String])
-    #expect(error == ["code": "outcome-unknown", "message": "Reply lost.", "hint": "Inspect app status."])
     #expect(try JSONDecoder().decode(ControlResponse.self, from: JSONEncoder().encode(response)) == response)
+    #expect(failure.adding(["since": .string("now")]).details == .object(["client": .string("codex"), "since": .string("now")]))
+    #expect(failure.with(.deliveryUncertain).disposition == .deliveryUncertain)
 }
 
 @Test func passwordLineEndingIsRemovedExactlyOnce() throws {
@@ -62,7 +53,7 @@ import Testing
     for contents in [Data("[]\n".utf8), Data(), Data(count: 1_048_575)] {
         #expect(try await readToEnd(file(contents)) == contents)
     }
-    await #expect(throws: ControlFailure(.invalidArgument, "Stdin exceeds the request size limit.")) {
+    await #expect(throws: ControlFailure(.invalidArgs, "Stdin exceeds the request size limit.")) {
         try await readToEnd(file(Data(count: 1_048_576)))
     }
 }
