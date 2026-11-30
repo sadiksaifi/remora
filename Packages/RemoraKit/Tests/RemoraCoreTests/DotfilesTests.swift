@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -142,7 +143,7 @@ struct DotfilesTests {
 
         func recordDeletionIntent() throws {
             var privateState = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [String: Any])
-            privateState["pendingDeletions"] = [file.resolvingSymlinksInPath().path: [profile.id.uuidString]]
+            privateState["pendingDeletions"] = [try ConfigurationFile<ConnectionDocument>(url: file).read().target.path: [profile.id.uuidString]]
             try JSONSerialization.data(withJSONObject: privateState).write(to: state, options: .atomic)
         }
 
@@ -176,6 +177,143 @@ struct DotfilesTests {
         try store.add(profile)
         #expect(store.connections == [profile])
         #expect(try Data(contentsOf: legacy.appendingPathExtension("corrupt")) == damaged)
+    }
+
+    @Test func concurrentEditorSaveSurvivesAnExchange() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "settings.json")
+        try Data(#"{"showKeyPresses":false}"#.utf8).write(to: url)
+        let file = ConfigurationFile<RemoraPreferences>(url: url, schema: schema("settings"))
+        let original = try file.read()
+        let edit = Data("{broken".utf8)
+        var new = RemoraPreferences()
+        new.showKeyPresses = true
+        #expect(throws: ConfigurationFailure.self) {
+            try file.write(new, replacing: original) { _ in try edit.write(to: url, options: .atomic) }
+        }
+        #expect(try Data(contentsOf: url) == edit)
+    }
+
+    @Test func symlinkComponentsAreResolvedBeforeParentTraversal() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let directory = root.appending(path: "external", directoryHint: .isDirectory)
+        let child = directory.appending(path: "child", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: child, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: root.appending(path: "alias"), withDestinationURL: child)
+        let file = root.appending(path: "settings.json")
+        try FileManager.default.createSymbolicLink(atPath: file.path, withDestinationPath: "alias/../managed.json")
+        let target = directory.appending(path: "managed.json")
+        try Data(#"{"showKeyPresses":true}"#.utf8).write(to: target)
+
+        let store = PreferencesStore(fileURL: file, schema: schema("settings"))
+        try store.reload()
+        #expect(store.values.showKeyPresses == true)
+        try store.update { $0.showAgentPointer = false }
+        #expect(try String(contentsOf: target, encoding: .utf8).contains("showAgentPointer"))
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "managed.json").path))
+    }
+
+    @Test func duplicateKeysCannotApplyValuesThatFailedSchemaValidation() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "settings.json")
+        try Data(#"{"keyPressSize":999,"keyPressSize":1,"saveLocation":"relative","saveLocation":"/valid"}"#.utf8).write(to: file)
+        let store = PreferencesStore(fileURL: file, schema: schema("settings"))
+        do {
+            try store.reload()
+            #expect(store.values.keyPressSize == 1)
+            #expect(store.values.saveLocation == "/valid")
+        } catch is ConfigurationFailure {
+            #expect(!store.hasLoaded)
+        }
+    }
+
+    @Test func remarksOnInvalidProfileFieldsUseTheSelectedSchema() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = ConfigurationFile<ConnectionDocument>(url: root.appending(path: "connections.json"), schema: schema("connections"))
+        let id = UUID()
+        for (invalid, field) in [
+            (#""kind":"rdp","port":70000"#, "/port"),
+            (#""kind":"rdp","resolution":{"width":1919,"height":1080}"#, "/resolution/width"),
+            (#""kind":"vnc","domain":"OFFICE""#, "/domain"),
+        ] {
+            let data = Data(
+                """
+                {"connections":[{"id":"\(id)","host":"lab.local",\(invalid)}]}
+                """.utf8)
+            do {
+                _ = try file.decode(data)
+                Issue.record("Expected the schema to reject \(invalid).")
+            } catch let error as ConfigurationFailure {
+                #expect(error.reason.contains("/connections/0" + field))
+            }
+        }
+    }
+
+    @Test func damagedPrivateStateDoesNotRebindPasswordsFromLegacyProfiles() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "connections.json")
+        let legacy = root.appending(path: "legacy.json")
+        let state = root.appending(path: "history.json")
+        let profile = Connection(name: "Lab", host: "lab.local", username: "alex")
+        try JSONEncoder().encode([profile]).write(to: legacy)
+        _ = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
+        let damaged = Data("{".utf8)
+        try damaged.write(to: state, options: .atomic)
+
+        let recovered = try ConnectionStore(fileURL: file, schema: schema("connections"), legacyURL: legacy, stateURL: state)
+        #expect(recovered.connections == [profile])
+        #expect(!recovered.permitsSavedPassword(for: profile))
+        #expect(try Data(contentsOf: state.appendingPathExtension("corrupt")) == damaged)
+    }
+
+    @Test func interruptedUpdateOnlyAppliesStateForThePublishedFile() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = root.appending(path: "connections.json")
+        let legacy = root.appending(path: "legacy.json")
+        let state = root.appending(path: "history.json")
+        func open() throws -> ConnectionStore {
+            try ConnectionStore(fileURL: url, schema: schema("connections"), legacyURL: legacy, stateURL: state)
+        }
+        let profile = Connection(name: "Lab", host: "old.local", username: "", kind: .vnc, resolution: .fixed(width: 1600, height: 900))
+        try open().add(profile)
+        let stagedURL = root.appending(path: "staged.json")
+        let bytes = Data(
+            """
+            {"connections":[{"id":"\(profile.id)","host":"new.local","kind":"vnc","name":"Lab"}]}
+            """.utf8)
+        try bytes.write(to: stagedURL)
+        let identity = try #require(ConfigurationFile<ConnectionDocument>(url: stagedURL).read().identity)
+        var privateState = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: state)) as? [String: Any])
+        privateState["pendingUpdates"] = [
+            try ConfigurationFile<ConnectionDocument>(url: url).read().target.path: [String: Any](
+                dictionaryLiteral: ("profile", profile.id.uuidString),
+                ("identity", try JSONSerialization.jsonObject(with: JSONEncoder().encode(identity))),
+                ("digest", Data(SHA256.hash(data: bytes)).base64EncodedString())
+            )
+        ]
+        let pending = try JSONSerialization.data(withJSONObject: privateState)
+        try pending.write(to: state, options: .atomic)
+        let before = try open()
+        #expect(before.connections == [profile])
+        #expect(before.permitsSavedPassword(for: profile))
+
+        try pending.write(to: state, options: .atomic)
+        try bytes.write(to: url, options: .atomic)
+        let external = try open()
+        #expect(external.connections.first?.resolution == profile.resolution)
+        #expect(external.connections.first.map { !external.permitsSavedPassword(for: $0) } == true)
+
+        try pending.write(to: state, options: .atomic)
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.moveItem(at: stagedURL, to: url)
+        let committed = try open()
+        #expect(committed.connections.first?.resolution == .fitToWindow)
     }
 
     private func schema(_ name: String) -> ConfigurationSchema {

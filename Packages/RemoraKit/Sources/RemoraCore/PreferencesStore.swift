@@ -39,6 +39,7 @@ public final class PreferencesStore {
     private let file: ConfigurationFile<RemoraPreferences>
     private let schema: String
     private var revision: ConfigurationFile<RemoraPreferences>.Revision?
+    public var hasLoaded: Bool { revision != nil }
 
     public init(fileURL: URL, schema: ConfigurationSchema) {
         file = ConfigurationFile(url: fileURL, schema: schema)

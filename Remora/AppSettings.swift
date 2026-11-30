@@ -11,6 +11,8 @@ enum AppSettings {
     private static let store = PreferencesStore(
         fileURL: AppIdentity.current.configurationDirectory.appending(path: "settings.json"), schema: schema(for: "settings"))
     private static weak var updater: SPUUpdater?
+    private static var updateObservers: [NSKeyValueObservation] = []
+    private static var applyingUpdatePreferences = false
 
     static var values: RemoraPreferences { store.values }
     static var captureSystemShortcuts: Bool { values.captureSystemShortcuts ?? true }
@@ -32,17 +34,39 @@ enum AppSettings {
         return ConfigurationSchema(contentsOf: source, reference: reference)
     }
 
-    static func setUpdater(_ updater: SPUUpdater?) { self.updater = updater }
+    static func setUpdater(_ updater: SPUUpdater?) {
+        self.updater = updater
+        updateObservers =
+            updater.map { updater in
+                [
+                    updater.observe(\.automaticallyChecksForUpdates, options: .new) { _, change in
+                        if let value = change.newValue {
+                            MainActor.assumeIsolated { recordUpdate(\.checkAutomatically, value) }
+                        }
+                    },
+                    updater.observe(\.automaticallyDownloadsUpdates, options: .new) { _, change in
+                        if let value = change.newValue {
+                            MainActor.assumeIsolated { recordUpdate(\.installAutomatically, value) }
+                        }
+                    },
+                ]
+            } ?? []
+    }
 
-    static func reload() throws {
-        try observeChanges {
-            let defaults = UserDefaults.standard
-            if defaults.bool(forKey: importedKey) {
-                try store.reload()
-            } else {
-                try store.importIfAbsent(legacyPreferences(defaults))
-                defaults.set(true, forKey: importedKey)
+    static func reload(allowLastGood: Bool = false) throws {
+        do {
+            try observeChanges {
+                let defaults = UserDefaults.standard
+                if defaults.bool(forKey: importedKey) {
+                    try store.reload()
+                } else {
+                    try store.importIfAbsent(legacyPreferences(defaults))
+                    defaults.set(true, forKey: importedKey)
+                }
             }
+        } catch let issue as ConfigurationFailure {
+            if allowLastGood, store.hasLoaded { return }
+            throw issue
         }
     }
 
@@ -71,10 +95,25 @@ enum AppSettings {
         }
     }
 
+    private static func recordUpdate(_ key: WritableKeyPath<RemoraPreferences.Updates, Bool?>, _ value: Bool) {
+        guard !applyingUpdatePreferences, let previous = values.updates?[keyPath: key], value != previous else { return }
+        do {
+            try observeChanges {
+                try store.update { preferences in
+                    if preferences.updates?[keyPath: key] == previous { preferences.updates?[keyPath: key] = value }
+                }
+            }
+        } catch {
+            NSApplication.shared.presentError(error)
+        }
+    }
+
     private static func observeChanges(_ operation: () throws -> Void) throws {
         let before = values
         defer {
             if let updater, let updates = values.updates {
+                applyingUpdatePreferences = true
+                defer { applyingUpdatePreferences = false }
                 let defaults = UserDefaults.standard
                 if let check = updates.checkAutomatically,
                     check != updater.automaticallyChecksForUpdates || defaults.object(forKey: "SUEnableAutomaticChecks") == nil

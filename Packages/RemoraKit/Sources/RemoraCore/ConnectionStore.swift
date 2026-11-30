@@ -1,11 +1,21 @@
+import CryptoKit
 import Foundation
 import Observation
 
 @MainActor @Observable
 public final class ConnectionStore {
+    private struct PendingUpdate: Codable, Equatable {
+        let profile: UUID
+        let account: ConnectionAccount?
+        let vncResolution: ConnectionResolution?
+        let identity: ConfigurationFileIdentity
+        let digest: Data
+    }
+
     private struct State: Codable, Equatable {
         var imported = false
         var pendingDeletions: [String: Set<UUID>]?
+        var pendingUpdates: [String: PendingUpdate]?
         var lastConnected: [UUID: Date] = [:]
         var accounts: [UUID: ConnectionAccount] = [:]
         // The CLI has always accepted this option for VNC. Keep its value in app state.
@@ -21,15 +31,25 @@ public final class ConnectionStore {
     private var state: State
     private var document = ConnectionDocument()
     private var revision: ConfigurationFile<ConnectionDocument>.Revision?
+    public var hasLoaded: Bool { revision != nil }
 
     public init(fileURL: URL, schema: ConfigurationSchema, legacyURL: URL, stateURL: URL) throws {
         file = ConfigurationFile(url: fileURL, schema: schema)
         self.schema = schema.reference
         self.legacyURL = legacyURL
-        stateFile = ConfigurationFile(url: stateURL)
-        let initialState = try stateFile.read()
-        stateRevision = initialState
-        state = try initialState.data.map(stateFile.decode) ?? State()
+        let local = ConfigurationFile<State>(url: stateURL)
+        stateFile = local
+        let initial = try local.read()
+        do {
+            state = try initial.data.map(local.decode) ?? State()
+            stateRevision = initial
+        } catch {
+            try local.archiveInvalid(initial)
+            // The old profiles may no longer identify the current Keychain accounts.
+            let recovered = State(imported: true)
+            state = recovered
+            stateRevision = try local.write(recovered, replacing: local.read())
+        }
         // Keep the app available to report a bad editable file and reload it after a fix.
         try? reload()
     }
@@ -41,32 +61,59 @@ public final class ConnectionStore {
         } else if revision != current {
             document = try current.data.map(file.decode) ?? ConnectionDocument()
             revision = current
-            publish()
         }
+        try finishUpdates()
         try finishDeletions()
+        publish()
     }
 
     public func add(_ connection: Connection) throws {
         var updated = document
         updated.connections.append(ConnectionProfile(connection))
-        var local = state
-        local.accounts[connection.id] = ConnectionAccount(connection)
-        local.vncResolutions[connection.id] = privateResolution(connection)
-        try save(updated, state: local)
+        try saveUpdate(updated, connection: connection, account: ConnectionAccount(connection))
     }
 
     public func update(_ connection: Connection, replacingPassword: Bool = false) throws {
         guard let index = document.connections.firstIndex(where: { $0.id == connection.id }) else { return }
         var updated = document
         updated.connections[index] = ConnectionProfile(connection, preserving: updated.connections[index])
-        var local = state
-        if replacingPassword {
-            local.accounts[connection.id] = nil
-        } else if local.accounts[connection.id] == ConnectionAccount(document.connections[index].connection) {
-            local.accounts[connection.id] = ConnectionAccount(connection)
+        let previous = state.accounts[connection.id]
+        let account: ConnectionAccount? =
+            if replacingPassword { nil } else if previous == ConnectionAccount(document.connections[index].connection) { ConnectionAccount(connection) } else {
+                previous
+            }
+        try saveUpdate(updated, connection: connection, account: account)
+    }
+
+    private func saveUpdate(_ document: ConnectionDocument, connection: Connection, account: ConnectionAccount?) throws {
+        let id = connection.id
+        let resolution = privateResolution(connection)
+        if state.accounts[id] == account, state.vncResolutions[id] == resolution {
+            try save(document)
+            return
         }
-        local.vncResolutions[connection.id] = privateResolution(connection)
-        try save(updated, state: local)
+        try save(document) { staged in
+            guard let identity = staged.identity, let data = staged.data else {
+                throw ConfigurationFailure(url: self.file.url, reason: "Could not stage the connection change.")
+            }
+            var local = self.state
+            var pending = local.pendingUpdates ?? [:]
+            pending[staged.target.path] = PendingUpdate(
+                profile: id, account: account, vncResolution: resolution, identity: identity, digest: Data(SHA256.hash(data: data)))
+            local.pendingUpdates = pending
+            try self.saveState(local)
+        }
+    }
+
+    private func finishUpdates() throws {
+        guard let revision, var pending = state.pendingUpdates, let update = pending.removeValue(forKey: revision.target.path) else { return }
+        var local = state
+        if update.identity == revision.identity, let data = revision.data, Data(SHA256.hash(data: data)) == update.digest {
+            local.accounts[update.profile] = update.account
+            local.vncResolutions[update.profile] = update.vncResolution
+        }
+        local.pendingUpdates = pending.isEmpty ? nil : pending
+        try saveState(local)
     }
 
     public func delete(ids: Set<UUID>) throws {
@@ -84,8 +131,7 @@ public final class ConnectionStore {
         pending[revision.target.path] = removed
         local.pendingDeletions = pending
         // Record the intent first and keep the private data until the profile is absent.
-        try save(updated, state: local)
-        try finishDeletions()
+        try save(updated) { _ in try self.saveState(local) }
     }
 
     private func finishDeletions() throws {
@@ -99,7 +145,6 @@ public final class ConnectionStore {
         }
         local.pendingDeletions = pending.isEmpty ? nil : pending
         try saveState(local)
-        publish()
     }
 
     public func sessionChanged(to session: SessionState, id: UUID) throws {
@@ -187,22 +232,19 @@ public final class ConnectionStore {
         connection.kind == .vnc && connection.resolution != .fitToWindow ? connection.resolution : nil
     }
 
-    private func save(_ edited: ConnectionDocument, state local: State) throws {
+    private func save(
+        _ edited: ConnectionDocument, prepare: ((ConfigurationFile<ConnectionDocument>.Revision) throws -> Void)? = nil
+    ) throws {
         guard let revision else {
             try reload()
             throw ConfigurationFailure(url: file.url, reason: "Reloaded the configuration. Try the edit again.")
         }
         var edited = edited
         if edited.schema == nil { edited.schema = schema }
-        let prior = state
-        try saveState(local)
-        do {
-            self.revision = try file.write(edited, replacing: revision)
-        } catch {
-            try saveState(prior)
-            throw error
-        }
+        self.revision = try file.write(edited, replacing: revision, prepare: prepare)
         document = edited
+        try finishUpdates()
+        try finishDeletions()
         publish()
     }
 

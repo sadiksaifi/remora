@@ -19,7 +19,11 @@ extension CommandLineController {
         guard case .object(var fields) = try ControlValue.encoding(connection) else { return .null }
         fields["hasPassword"] = .bool(
             try credential({ try connectionStore.password(for: connection, using: credentialStore) != nil }, metadataSaved: metadataSaved))
-        fields["session"] = sessions.session(for: connection.id).map { .string($0.attemptID.uuidString) } ?? .null
+        if let session = sessions.session(for: connection.id), session.displayedConnection.hasSameAccount(as: connection) {
+            fields["session"] = .string(session.attemptID.uuidString)
+        } else {
+            fields["session"] = .null
+        }
         return .object(fields)
     }
 
@@ -60,11 +64,8 @@ extension CommandLineController {
         default: throw ControlFailure(.unknownCommand, "Unknown connection command.")
         }
         try request.validateArguments(allowed)
-        if request.command == "connection.list" || request.command == "connection.get" {
-            try? sessions.reloadConnections()
-        } else {
-            try store { try sessions.reloadConnections() }
-        }
+        let isRead = request.command == "connection.list" || request.command == "connection.get"
+        try store { try sessions.reloadConnections(allowLastGood: isRead) }
         if request.command == "connection.list" {
             let search = try request.string("search")?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             // Listing never reads passwords or their Keychain items.

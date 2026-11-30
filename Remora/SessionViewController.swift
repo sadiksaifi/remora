@@ -14,6 +14,10 @@ private let sessionLog = Logger(subsystem: "com.peblon.remora", category: "Sessi
 final class SessionViewController: NSViewController {
     private(set) var connection: Connection
     private(set) var attemptConnection: Connection
+    /// A live tab identifies the account it actually reached, even after the saved profile changes.
+    var displayedConnection: Connection {
+        state.isLive && !attemptConnection.hasSameAccount(as: connection) ? attemptConnection : connection
+    }
     private let loadSavedPassword: (Connection) throws -> String?
     private let onStateChange: (SessionState) -> Void
     private let onAttentionChange: (Bool) -> Void
@@ -211,7 +215,11 @@ final class SessionViewController: NSViewController {
     func respondToPrompt(_ id: UUID, credentials answer: SessionCredentials?, trust: Bool = false, remember: Bool = false) throws {
         guard let prompt = pendingPrompt, prompt.id == id else { throw ControlFailure(.promptResolved, "This prompt was already resolved.") }
         if case .credentials(_, let challenge) = prompt {
-            if let answer, remember { try onRememberCredentials(attemptConnection, answer) }
+            if let answer, remember {
+                try onRememberCredentials(attemptConnection, answer)
+                attemptConnection.username = connection.username
+                attemptConnection.domain = connection.domain
+            }
             credentials = answer.map { AttemptCredentials(account: attemptConnection, value: $0) }
             // Cancelling keeps the rejection, so the saved password isn't sent next time.
             if answer != nil {
@@ -373,7 +381,7 @@ final class SessionViewController: NSViewController {
         }
         self.connection = connection
         credentials = nil
-        desktopView?.accessibilityTab = (connection.id, connection.name)
+        desktopView?.accessibilityTab = (connection.id, displayedConnection.name)
     }
 
     /// Ends the session and removes the tab's views. The tab can't reconnect afterwards.
@@ -696,7 +704,7 @@ final class SessionViewController: NSViewController {
                 setContent(desktopView)
                 // The desktop may join a window that is already in full screen.
                 overlays?.presentationChanged()
-                if case .reconnecting = previous { announce("Reconnected to “\(connection.name)”") }
+                if case .reconnecting = previous { announce("Reconnected to “\(displayedConnection.name)”") }
                 overlays?.connected()
                 // Leave the keyboard with the search field while the user types in it.
                 if let window = view.window, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
@@ -712,7 +720,7 @@ final class SessionViewController: NSViewController {
                 }
                 if case .reconnecting = previous {
                 } else {
-                    announce("Reconnecting to “\(connection.name)”, attempt \(attempt) of \(SessionStatusView.reconnectAttemptLimit)")
+                    announce("Reconnecting to “\(displayedConnection.name)”, attempt \(attempt) of \(SessionStatusView.reconnectAttemptLimit)")
                 }
                 overlays?.reconnecting(attempt: attempt)
             case .disconnected(let reason):

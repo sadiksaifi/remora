@@ -21,7 +21,7 @@ extension CommandLineController {
                         for key in keys { key.reset(in: &preferences) }
                     }
                 } else {
-                    try? AppSettings.reload()
+                    try AppSettings.reload(allowLastGood: true)
                 }
             } catch let error as ConfigurationFailure {
                 throw configurationFailure(error)

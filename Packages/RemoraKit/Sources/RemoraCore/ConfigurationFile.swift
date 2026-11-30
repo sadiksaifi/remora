@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// An editable file could not be read or changed. The app keeps the last document it successfully loaded.
@@ -9,11 +10,19 @@ public struct ConfigurationFailure: LocalizedError {
     public var recoverySuggestion: String? { "Check this file in your editor and try again." }
 }
 
+/// Identity of the staged file, retained when it is published by a rename.
+struct ConfigurationFileIdentity: Codable, Equatable {
+    let device: Int32
+    let inode: UInt64
+    let mode: UInt16
+}
+
 /// Reads and replaces one JSON document. A write uses the exact file revision the caller worked from.
 struct ConfigurationFile<Document: Codable> {
     struct Revision: Equatable {
         let target: URL
         let data: Data?
+        let identity: ConfigurationFileIdentity?
     }
 
     let url: URL
@@ -25,25 +34,25 @@ struct ConfigurationFile<Document: Codable> {
     }
 
     func read() throws -> Revision {
-        try accessing {
-            let target = try target(for: url)
-            do {
-                return Revision(target: target, data: try Data(contentsOf: target))
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-                return Revision(target: target, data: nil)
-            }
-        }
+        try accessing { try snapshot(at: target(for: url)) }
     }
 
     func decode(_ data: Data) throws -> Document {
         try accessing {
-            let document = try JSONDecoder().decode(Document.self, from: data)
-            try schema?.validate(data, in: url)
+            guard let schema else { return try JSONDecoder().decode(Document.self, from: data) }
+            // Foundation and Corvus choose different values for repeated keys. Both must see the same document.
+            try schema.validate(data, in: url)
+            let json = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+            let normalized = try JSONSerialization.data(withJSONObject: json, options: .fragmentsAllowed)
+            let document = try JSONDecoder().decode(Document.self, from: normalized)
+            try schema.validate(normalized, in: url)
             return document
         }
     }
 
-    func write(_ document: Document, replacing revision: Revision) throws -> Revision {
+    func write(
+        _ document: Document, replacing revision: Revision, prepare: ((Revision) throws -> Void)? = nil
+    ) throws -> Revision {
         try accessing {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -51,20 +60,79 @@ struct ConfigurationFile<Document: Codable> {
             try schema?.validate(data, in: url)
             let folder = revision.target.deletingLastPathComponent()
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            guard try read() == revision else {
-                throw ConfigurationFailure(url: url, reason: "The file changed while Remora was editing it.")
-            }
+            let temporary = folder.appending(path: ".remora-\(UUID().uuidString).tmp")
+            try data.write(to: temporary, options: .withoutOverwriting)
+            var discardTemporary = true
+            defer { if discardTemporary { try? FileManager.default.removeItem(at: temporary) } }
+            guard chmod(temporary.path, revision.identity.map { $0.mode & 0o777 } ?? 0o600) == 0 else { throw posixFailure() }
+            let staged = try snapshot(at: temporary)
+            let published = Revision(target: revision.target, data: data, identity: staged.identity)
+            guard try read() == revision else { throw changed() }
+            try prepare?(published)
             if revision.data == nil {
-                // Link only after the new document is complete. Linking fails if an editor created it first.
-                let temporary = folder.appending(path: ".remora-\(UUID().uuidString).tmp")
-                defer { try? FileManager.default.removeItem(at: temporary) }
-                try data.write(to: temporary, options: .withoutOverwriting)
+                // Linking fails if an editor created the destination after the comparison.
                 try FileManager.default.linkItem(at: temporary, to: revision.target)
             } else {
-                try data.write(to: revision.target, options: .atomic)
+                try exchange(temporary, revision.target)
+                discardTemporary = false
+                // Check the file actually displaced by the atomic swap, so a late editor save is recoverable.
+                let displaced: Revision
+                do { displaced = try snapshot(at: temporary) } catch { throw self.conflict(at: temporary) }
+                if displaced.data == revision.data, displaced.identity == revision.identity {
+                    discardTemporary = true
+                } else {
+                    do {
+                        if try snapshot(at: revision.target) == published {
+                            try exchange(temporary, revision.target)
+                            discardTemporary = try snapshot(at: temporary) == staged
+                        }
+                    } catch {
+                        throw self.conflict(at: temporary)
+                    }
+                    if !discardTemporary {
+                        let conflict = revision.target.appendingPathExtension("conflict-\(UUID().uuidString)")
+                        do {
+                            try FileManager.default.moveItem(at: temporary, to: conflict)
+                        } catch {
+                            throw self.conflict(at: temporary)
+                        }
+                        throw self.conflict(at: conflict)
+                    }
+                    throw changed()
+                }
             }
-            return Revision(target: revision.target, data: data)
+            return published
         }
+    }
+
+    private func snapshot(at target: URL) throws -> Revision {
+        let fd = open(target.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
+        guard fd >= 0 else {
+            if errno == ENOENT { return Revision(target: target, data: nil, identity: nil) }
+            throw posixFailure()
+        }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        var info = stat()
+        guard fstat(fd, &info) == 0 else { throw posixFailure() }
+        guard info.st_mode & S_IFMT == S_IFREG else {
+            throw ConfigurationFailure(url: url, reason: "Use a regular JSON file.")
+        }
+        let identity = ConfigurationFileIdentity(device: info.st_dev, inode: info.st_ino, mode: info.st_mode)
+        return Revision(target: target, data: try handle.readToEnd() ?? Data(), identity: identity)
+    }
+
+    private func exchange(_ first: URL, _ second: URL) throws {
+        guard renameatx_np(AT_FDCWD, first.path, AT_FDCWD, second.path, UInt32(RENAME_SWAP)) == 0 else { throw posixFailure() }
+    }
+
+    private func posixFailure() -> POSIXError { POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+
+    private func changed() -> ConfigurationFailure {
+        ConfigurationFailure(url: url, reason: "The file changed while Remora was editing it.")
+    }
+
+    private func conflict(at retainedFile: URL) -> ConfigurationFailure {
+        ConfigurationFailure(url: url, reason: "The file changed. The competing edit is at \(retainedFile.path).")
     }
 
     func archiveInvalid(_ revision: Revision) throws {
@@ -81,25 +149,33 @@ struct ConfigurationFile<Document: Codable> {
     }
 
     private func target(for file: URL) throws -> URL {
-        var path = file
-        var visited: Set<URL> = []
-        while true {
-            let parent = path.deletingLastPathComponent().resolvingSymlinksInPath()
-            path = parent.appending(path: path.lastPathComponent)
-            guard visited.insert(path).inserted else {
-                throw ConfigurationFailure(url: url, reason: "The file is a circular symbolic link.")
+        var remaining = Array(file.path.split(separator: "/").reversed())
+        var resolved: [Substring] = []
+        var links = 0
+        while let component = remaining.popLast() {
+            switch component {
+            case ".": continue
+            case "..":
+                _ = resolved.popLast()
+                continue
+            default: break
             }
+            let candidate = "/" + (resolved + [component]).joined(separator: "/")
             do {
-                let destination = try FileManager.default.destinationOfSymbolicLink(atPath: path.path)
-                path = URL(filePath: destination, relativeTo: parent).standardizedFileURL
+                let destination = try FileManager.default.destinationOfSymbolicLink(atPath: candidate)
+                links += 1
+                guard links <= 40 else { throw ConfigurationFailure(url: url, reason: "The file has too many symbolic links.") }
+                if destination.hasPrefix("/") { resolved.removeAll() }
+                remaining.append(contentsOf: destination.split(separator: "/").reversed())
             } catch let error as CocoaError {
-                // readlink reports EINVAL for a regular file and ENOENT for a missing one.
                 if let posix = error.userInfo[NSUnderlyingErrorKey] as? POSIXError, posix.code == .EINVAL || posix.code == .ENOENT {
-                    return path
+                    resolved.append(component)
+                } else {
+                    throw error
                 }
-                throw error
             }
         }
+        return URL(fileURLWithPath: "/" + resolved.joined(separator: "/"))
     }
 
     private func accessing<T>(_ operation: () throws -> T) throws -> T {

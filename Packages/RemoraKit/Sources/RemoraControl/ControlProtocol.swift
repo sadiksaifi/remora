@@ -173,7 +173,7 @@ public struct ControlFailure: Error, Codable, Sendable, Equatable, LocalizedErro
             case .inputBusy: "Send the command again once the running input or control handover finishes."
             case .observationRequired, .imageExpired: "Take a new screenshot with `remora screenshot`, then use its image value."
             case .connectionDeleted: "Create a new connection explicitly."
-            case .sessionExists: "Use the open session, or end it first with `remora session disconnect`."
+            case .sessionExists: "To connect with different settings, end the open session with `remora session disconnect`."
             case .credentialFailed: "Inspect the connection before retrying the password operation."
             case .promptResolved: "Inspect `remora prompt list`."
             case .destinationExists: "Choose a path that does not exist yet."

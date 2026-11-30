@@ -17,7 +17,7 @@ extension CommandLineController {
             }
             return session
         }
-        let matches = candidates.filter { $0.connection.name.caseInsensitiveCompare(target) == .orderedSame }
+        let matches = candidates.filter { $0.displayedConnection.name.caseInsensitiveCompare(target) == .orderedSame }
         guard let session = matches.first else { throw ControlFailure(.notFound, "Session not found.") }
         guard matches.count == 1 else { throw ControlFailure(.ambiguousTarget, "Several sessions have that name.") }
         return session
@@ -39,7 +39,7 @@ extension CommandLineController {
         let size = session.desktopSize ?? session.frameSize
         var fields: [String: ControlValue] = [
             "session": .string(session.attemptID.uuidString), "connection": .string(session.connection.id.uuidString),
-            "name": .string(session.connection.name), "host": .string(session.attemptConnection.host),
+            "name": .string(session.displayedConnection.name), "host": .string(session.attemptConnection.host),
             "port": .number(Double(session.attemptConnection.port)), "state": .string(state), "reason": reason,
             "control": .string(session.control.state.rawValue),
             "observationRequired": .bool(session.control.observationRequired),
@@ -252,7 +252,9 @@ extension CommandLineController {
             return .array(sessions.tabs.compactMap { sessions.session(for: $0.id).map(sessionInfo) })
         case "connect":
             try request.validateArguments(["connection", "background", "resolution", "noWait"])
-            try? sessions.reloadConnections()
+            do { try sessions.reloadConnections(allowLastGood: true) } catch let issue as ConfigurationFailure {
+                throw configurationFailure(issue)
+            }
             let connection = try resolveConnection(request.string("connection", required: true)!)
             let background = try request.flag("background")
             let noWait = try request.flag("noWait")
@@ -265,7 +267,7 @@ extension CommandLineController {
             let existing = sessions.session(for: connection.id)
             // Starting an ended session again is input in all but name, so the user's Take Over or Stop binds it too.
             if let existing, !existing.state.isLive { try existing.checkUserHold() }
-            sessions.open(connection, select: !background, agent: request.agent ?? "remora CLI", resolution: resolution)
+            try sessions.open(connection, select: !background, agent: request.agent ?? "remora CLI", resolution: resolution)
             let session = sessions.session(for: connection.id)!
             func result() -> ControlValue {
                 guard case .object(var fields) = sessionInfo(session) else { return .null }
