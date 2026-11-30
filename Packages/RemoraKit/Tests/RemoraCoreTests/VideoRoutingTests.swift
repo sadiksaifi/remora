@@ -390,10 +390,10 @@ private func expectPicture(_ color: UInt32, sourceLocation: SourceLocation = #_s
         #expect(desktop.gpu.frames.count == 2)
 
         // The resume's own first frame, such as the placeholder, counts 100 ms later, across a reconnection.
-        let start = ContinuousClock.now
+        let start = rm_graphics_tick_count()
         desktop.h264(1)
         _ = desktop.refreshes
-        #expect(desktop.awaitsRedraw || ContinuousClock.now - start >= .milliseconds(100))
+        #expect(desktop.awaitsRedraw || rm_graphics_tick_count() - start >= 100)
         rm_graphics_reconnect(desktop.graphics)
         _ = try await desktop.after(120)
         #expect(!desktop.awaitsRedraw)
@@ -435,11 +435,11 @@ private func expectPicture(_ color: UInt32, sourceLocation: SourceLocation = #_s
         #expect(desktop.pauses == requests)
         #expect(desktop.awaitsRedraw)
 
-        var answered: ContinuousClock.Instant?
-        desktop.gpu.onDraw = { answered = .now }
+        var answered: UInt64?
+        desktop.gpu.onDraw = { answered = rm_graphics_tick_count() }
         desktop.h264(1)
         #expect(try await desktop.after(150) == requests)
-        #expect(try desktop.awaitsRedraw || ContinuousClock.now - #require(answered) >= .milliseconds(300))
+        #expect(try desktop.awaitsRedraw || rm_graphics_tick_count() - #require(answered) >= 300)
         #expect(try await desktop.after(200) == requests)
         #expect(desktop.pauses == requests)
         #expect(!desktop.awaitsRedraw)
@@ -455,13 +455,13 @@ private func expectPicture(_ color: UInt32, sourceLocation: SourceLocation = #_s
         rm_rdp_set_display_updates(desktop.session, true)
         #expect(try await desktop.after(1010) == 1)
 
-        var answered: ContinuousClock.Instant?
-        desktop.gpu.onDraw = { answered = .now }
+        var answered: UInt64?
+        desktop.gpu.onDraw = { answered = rm_graphics_tick_count() }
         rm_graphics_draw_on_pause(desktop.graphics, 1)
         #expect(try await desktop.after(310) == 2)
         #expect(desktop.gpu.frames.count == 1)
         #expect(try await desktop.after(150) == 2)
-        #expect(try desktop.awaitsRedraw || ContinuousClock.now - #require(answered) >= .milliseconds(300))
+        #expect(try desktop.awaitsRedraw || rm_graphics_tick_count() - #require(answered) >= 300)
         #expect(try await desktop.after(200) == 2)
         #expect(desktop.pauses == 2)
         #expect(!desktop.awaitsRedraw)

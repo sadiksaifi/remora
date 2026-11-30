@@ -1,0 +1,69 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Remora settings",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Release schema URL for editor completion."
+    },
+    "captureSystemShortcuts": {
+      "type": "boolean",
+      "description": "Send system shortcuts to the remote computer when Remora has Accessibility permission.",
+      "default": true
+    },
+    "showAgentPointer": {
+      "type": "boolean",
+      "description": "Show the agent pointer while the command line controls a session.",
+      "default": true
+    },
+    "showPointerInRecordings": {
+      "type": "boolean",
+      "description": "Show the pointer in recordings.",
+      "default": true
+    },
+    "showKeyPresses": {
+      "type": "boolean",
+      "description": "Show typed keys onscreen and in recordings.",
+      "default": false
+    },
+    "keyPressSize": {
+      "type": "number",
+      "description": "Scale of the key press captions.",
+      "minimum": 0.75,
+      "maximum": 2,
+      "default": 1
+    },
+    "saveLocation": {
+      "type": "string",
+      "description": "Absolute folder for screenshots and recordings. An empty string uses the macOS screenshot location.",
+      "default": "",
+      "anyOf": [
+        {
+          "const": ""
+        },
+        {
+          "pattern": "^/",
+          "not": {
+            "pattern": "\\u0000"
+          }
+        }
+      ]
+    },
+    "updates": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "checkAutomatically": {
+          "type": "boolean",
+          "description": "Automatically check for Remora updates. Omit to use Sparkle’s preference."
+        },
+        "installAutomatically": {
+          "type": "boolean",
+          "description": "Automatically download and install Remora updates. Omit to use Sparkle’s preference."
+        }
+      }
+    }
+  }
+}

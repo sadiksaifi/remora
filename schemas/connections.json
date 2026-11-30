@@ -1,0 +1,189 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Remora connections",
+  "type": "object",
+  "required": [
+    "connections"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Release schema URL for editor completion."
+    },
+    "connections": {
+      "type": "array",
+      "description": "Saved connections. Give every connection its own UUID.",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/definitions/rdp"
+          },
+          {
+            "$ref": "#/definitions/vnc"
+          }
+        ]
+      }
+    }
+  },
+  "definitions": {
+    "id": {
+      "type": "string",
+      "description": "Stable ID that Remora uses to look up the saved password in Keychain.",
+      "format": "uuid",
+      "pattern": "^[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$",
+      "minLength": 36,
+      "maxLength": 36
+    },
+    "name": {
+      "type": "string",
+      "description": "Name shown in Remora. Defaults to the host."
+    },
+    "host": {
+      "type": "string",
+      "description": "Hostname or IP address.",
+      "minLength": 1,
+      "not": {
+        "pattern": "[\\s/]"
+      }
+    },
+    "port": {
+      "type": "integer",
+      "description": "Remote port.",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "username": {
+      "type": "string",
+      "description": "Remote account name. Omit it to leave the account name unset."
+    },
+    "resolution": {
+      "description": "Remote desktop resolution.",
+      "oneOf": [
+        {
+          "const": "fitToWindow",
+          "description": "Match the local window when the server supports resizing."
+        },
+        {
+          "type": "object",
+          "required": [
+            "width",
+            "height"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "width": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 8192,
+              "multipleOf": 2
+            },
+            "height": {
+              "type": "integer",
+              "minimum": 200,
+              "maximum": 8192
+            }
+          }
+        }
+      ]
+    },
+    "rdp": {
+      "type": "object",
+      "title": "RDP",
+      "required": [
+        "id",
+        "kind",
+        "host"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "rdp",
+          "description": "Windows Remote Desktop Protocol."
+        },
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "name": {
+          "$ref": "#/definitions/name"
+        },
+        "host": {
+          "$ref": "#/definitions/host"
+        },
+        "username": {
+          "$ref": "#/definitions/username"
+        },
+        "port": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/port"
+            }
+          ],
+          "default": 3389
+        },
+        "domain": {
+          "type": "string",
+          "description": "Windows account domain."
+        },
+        "resolution": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/resolution"
+            }
+          ],
+          "default": "fitToWindow"
+        }
+      }
+    },
+    "vnc": {
+      "type": "object",
+      "title": "VNC",
+      "required": [
+        "id",
+        "kind",
+        "host"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "vnc",
+          "description": "Virtual Network Computing."
+        },
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "name": {
+          "$ref": "#/definitions/name"
+        },
+        "host": {
+          "$ref": "#/definitions/host"
+        },
+        "username": {
+          "$ref": "#/definitions/username"
+        },
+        "port": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/port"
+            }
+          ],
+          "default": 5900
+        },
+        "vncMode": {
+          "oneOf": [
+            {
+              "const": "standard",
+              "description": "Standard VNC."
+            },
+            {
+              "const": "apple",
+              "description": "Apple Screen Sharing on a Mac. Set username to prefill the Mac account name."
+            }
+          ],
+          "default": "standard",
+          "description": "VNC protocol mode."
+        }
+      }
+    }
+  }
+}

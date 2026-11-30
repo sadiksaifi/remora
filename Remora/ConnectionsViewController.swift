@@ -15,6 +15,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private let tableView = ConnectionsTableView()
     private var emptyStateView: NSHostingView<EmptyStateView>!
     private var editorController: NSViewController?
+    private var lastSavedEditorAccount: Connection?
     /// The visible connections: filtered by `searchText` and sorted by name.
     private var rows: [Connection] = []
 
@@ -171,7 +172,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         alert.window.setAccessibilityIdentifier("deleteConfirmation")
         alert.beginSheetModal(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
-            self?.deleteConnections(ids: Set(targets.map(\.id)))
+            self?.deleteConnections(confirmed: targets)
         }
     }
 
@@ -375,12 +376,17 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
 
     /// Opens or shows each connection's tab.
     func open(_ connections: [Connection]) {
-        for connection in connections { sessionTabs.open(connection) }
+        for connection in connections {
+            do { try sessionTabs.open(connection) } catch {
+                showAlert("Couldn’t Connect", error: error, on: hostWindow)
+                return
+            }
+        }
     }
 
     private func storedPassword(for connection: Connection) -> String? {
         do {
-            return try credentialStore.password(for: connection.id) ?? ""
+            return try connectionStore.password(for: connection, using: credentialStore) ?? ""
         } catch {
             showAlert("Couldn’t Read Password", error: error, on: hostWindow)
             return nil
@@ -393,32 +399,41 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private func save(_ draft: Connection, password: String, original: Connection, originalPassword: String, isNew: Bool) -> Connection? {
         var connection = draft
         do {
+            try sessionTabs.reloadConnections()
             if let current = connectionStore.connections.first(where: { $0.id == connection.id }) {
+                let replacingPassword = password != originalPassword
+                if replacingPassword, !(lastSavedEditorAccount ?? original).hasSameAccount(as: current) {
+                    throw ControlFailure(.storeFailed, "The saved account changed while this editor was open. Reopen it before changing its password.")
+                }
                 connection = try ConnectionPatch(from: original, to: draft).applying(to: current)
-                try connectionStore.update(connection)
+                try connectionStore.update(connection, replacingPassword: replacingPassword)
             } else {
                 guard isNew else { throw ControlFailure(.connectionDeleted, "The saved connection was deleted.") }
                 try connectionStore.add(connection)
             }
+            lastSavedEditorAccount = connection
+            sessionTabs.update(connection)
             if password != originalPassword || isNew {
-                if password.isEmpty {
-                    try credentialStore.removePassword(for: connection.id)
-                } else {
-                    try credentialStore.setPassword(password, for: connection.id)
-                }
+                try connectionStore.setPassword(password, for: connection, using: credentialStore)
             }
         } catch {
             showAlert("Couldn’t Save Connection", error: error, on: editorController?.view.window ?? hostWindow)
             return nil
         }
-        sessionTabs.update(connection)
         dismissEditor()
         select(id: connection.id)
         return connection
     }
 
-    private func deleteConnections(ids: Set<UUID>) {
+    private func deleteConnections(confirmed: [Connection]) {
         do {
+            try sessionTabs.reloadConnections()
+            let current = Dictionary(uniqueKeysWithValues: connectionStore.connections.map { ($0.id, $0) })
+            let remaining = confirmed.filter { current[$0.id] != nil }
+            guard remaining.allSatisfy({ profile in current[profile.id].map { profile.hasSameAccount(as: $0) } == true }) else {
+                throw ControlFailure(.storeFailed, "A saved account changed while the confirmation was open. Review the current connections before deleting.")
+            }
+            let ids = Set(remaining.map(\.id))
             try connectionStore.delete(ids: ids)
             for id in ids {
                 try credentialStore.removePassword(for: id)
@@ -434,6 +449,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     /// - Parameter isBlank: A connection made from nothing. Its sheet detects a Mac and offers Connect.
     private func presentEditor(title: String, for connection: Connection, password: String, isBlank: Bool = false) {
         guard editorController == nil else { return }
+        lastSavedEditorAccount = nil
         let isNew = !connectionStore.connections.contains { $0.id == connection.id }
         let editor = ConnectionEditor(
             title: title,
@@ -467,7 +483,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private func showAlert(_ title: String, error: any Error, on window: NSWindow?) {
         let alert = NSAlert()
         alert.messageText = title
-        alert.informativeText = Self.message(for: error)
+        alert.informativeText = error.localizedDescription
         if let window {
             alert.beginSheetModal(for: window)
         } else {
@@ -475,16 +491,6 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         }
     }
 
-    private static func message(for error: any Error) -> String {
-        switch error {
-        case ConnectionStore.StorageError.loadFailed(_, let underlying),
-            ConnectionStore.StorageError.quarantineFailed(_, let underlying),
-            ConnectionStore.StorageError.saveFailed(_, let underlying):
-            underlying.localizedDescription
-        default:
-            error.localizedDescription
-        }
-    }
 }
 
 extension Connection {

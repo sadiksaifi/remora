@@ -14,13 +14,17 @@ private let sessionLog = Logger(subsystem: "com.peblon.remora", category: "Sessi
 final class SessionViewController: NSViewController {
     private(set) var connection: Connection
     private(set) var attemptConnection: Connection
-    private let credentialStore: CredentialStore
+    /// A live tab identifies the account it actually reached, even after the saved profile changes.
+    var displayedConnection: Connection {
+        state.isLive && !attemptConnection.hasSameAccount(as: connection) ? attemptConnection : connection
+    }
+    private let loadSavedPassword: (Connection) throws -> String?
     private let onStateChange: (SessionState) -> Void
     private let onAttentionChange: (Bool) -> Void
     private let onKeyboardCaptureChange: (Bool) -> Void
     private let onClose: () -> Void
     private let onPromptResolved: (UUID) -> Void
-    private let onRememberCredentials: (SessionCredentials) throws -> Void
+    private let onRememberCredentials: (Connection, SessionCredentials) throws -> Void
     var onControlEvent: ((String, ControlValue?) -> Void)?
     /// Receives the shown display's name, or nil while the remote reports at most one display.
     var onDisplayChange: ((String?) -> Void)?
@@ -211,8 +215,12 @@ final class SessionViewController: NSViewController {
     func respondToPrompt(_ id: UUID, credentials answer: SessionCredentials?, trust: Bool = false, remember: Bool = false) throws {
         guard let prompt = pendingPrompt, prompt.id == id else { throw ControlFailure(.promptResolved, "This prompt was already resolved.") }
         if case .credentials(_, let challenge) = prompt {
-            if let answer, remember { try onRememberCredentials(answer) }
-            credentials = answer
+            if let answer, remember {
+                try onRememberCredentials(attemptConnection, answer)
+                attemptConnection.username = connection.username
+                attemptConnection.domain = connection.domain
+            }
+            credentials = answer.map { AttemptCredentials(account: attemptConnection, value: $0) }
             // Cancelling keeps the rejection, so the saved password isn't sent next time.
             if answer != nil {
                 rejectedCredentials = nil
@@ -254,10 +262,19 @@ final class SessionViewController: NSViewController {
     private var pendingSheet: ((NSWindow) -> Void)?
     /// A capture failure waits separately, so it never replaces a credentials or certificate request.
     private var pendingAlert: NSAlert?
-    private var credentials: SessionCredentials?
+    private struct AttemptCredentials {
+        let account: Connection
+        let value: SessionCredentials
+
+        func value(for connection: Connection) -> SessionCredentials? {
+            account.hasSameAccount(as: connection) ? value : nil
+        }
+    }
+
+    private var credentials: AttemptCredentials?
     /// The account the server rejected. Attempts that would send it again ask instead,
     /// and the credentials sheet starts with these values. A replaced password or another account is sent.
-    private var rejectedCredentials: SessionCredentials?
+    private var rejectedCredentials: AttemptCredentials?
     /// True when this attempt left out the rejected password, so the session reports it as missing.
     private var attemptWithholdsRejectedPassword = false
     /// The state the tab shows. Setup failures and teardown count as disconnected.
@@ -281,17 +298,17 @@ final class SessionViewController: NSViewController {
     lazy var capture = SessionCapture(media: AppleCaptureMedia(overlays: inputOverlays), destination: ScreenshotDestination { AppSettings.saveFolder })
 
     init(
-        connection: Connection, credentialStore: CredentialStore,
+        connection: Connection, loadSavedPassword: @escaping (Connection) throws -> String?,
         onStateChange: @escaping (SessionState) -> Void,
         onAttentionChange: @escaping (Bool) -> Void,
         onKeyboardCaptureChange: @escaping (Bool) -> Void,
         onClose: @escaping () -> Void,
         onPromptResolved: @escaping (UUID) -> Void,
-        onRememberCredentials: @escaping (SessionCredentials) throws -> Void
+        onRememberCredentials: @escaping (Connection, SessionCredentials) throws -> Void
     ) {
         self.connection = connection
         self.attemptConnection = connection
-        self.credentialStore = credentialStore
+        self.loadSavedPassword = loadSavedPassword
         self.onStateChange = onStateChange
         self.onAttentionChange = onAttentionChange
         self.onKeyboardCaptureChange = onKeyboardCaptureChange
@@ -307,7 +324,7 @@ final class SessionViewController: NSViewController {
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(refreshOverlaySettings),
-            name: UserDefaults.didChangeNotification, object: nil)
+            name: AppSettings.didChange, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(
             self, selector: #selector(refreshReduceMotion),
             name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -330,7 +347,7 @@ final class SessionViewController: NSViewController {
     }
 
     required init?(coder: NSCoder) {
-        fatalError("Use init(connection:credentialStore:onStateChange:onAttentionChange:onKeyboardCaptureChange:onClose:)")
+        fatalError("Use init(connection:loadSavedPassword:onStateChange:onAttentionChange:onKeyboardCaptureChange:onClose:)")
     }
 
     isolated deinit {
@@ -359,12 +376,12 @@ final class SessionViewController: NSViewController {
     /// attempt uses the new ones and reads the password from the Keychain again.
     func update(_ connection: Connection) {
         // A rejection applies only to the server that made it.
-        if (connection.kind, connection.host, connection.port) != (self.connection.kind, self.connection.host, self.connection.port) {
+        if !connection.hasSameAccount(as: self.connection) {
             rejectedCredentials = nil
         }
         self.connection = connection
         credentials = nil
-        desktopView?.accessibilityTab = (connection.id, connection.name)
+        desktopView?.accessibilityTab = (connection.id, displayedConnection.name)
     }
 
     /// Ends the session and removes the tab's views. The tab can't reconnect afterwards.
@@ -552,17 +569,17 @@ final class SessionViewController: NSViewController {
                 return
             }
             let currentCredentials: SessionCredentials
-            if let credentials {
-                currentCredentials = credentials
+            if let previous = credentials?.value(for: connection) {
+                currentCredentials = previous
             } else {
                 currentCredentials = SessionCredentials(
                     username: connection.username, domain: connection.kind == .rdp ? connection.domain ?? "" : "",
-                    password: try credentialStore.password(for: connection.id) ?? ""
+                    password: try loadSavedPassword(connection) ?? ""
                 )
-                credentials = currentCredentials
+                credentials = AttemptCredentials(account: connection, value: currentCredentials)
             }
             attemptWithholdsRejectedPassword =
-                rejectedCredentials.map {
+                rejectedCredentials?.value(for: connection).map {
                     ($0.username, $0.domain, $0.password) == (currentCredentials.username, currentCredentials.domain, currentCredentials.password)
                 } ?? false
             let renderer = try FrameRenderer()
@@ -687,7 +704,7 @@ final class SessionViewController: NSViewController {
                 setContent(desktopView)
                 // The desktop may join a window that is already in full screen.
                 overlays?.presentationChanged()
-                if case .reconnecting = previous { announce("Reconnected to “\(connection.name)”") }
+                if case .reconnecting = previous { announce("Reconnected to “\(displayedConnection.name)”") }
                 overlays?.connected()
                 // Leave the keyboard with the search field while the user types in it.
                 if let window = view.window, (window.firstResponder as? NSTextView)?.isFieldEditor != true {
@@ -703,7 +720,7 @@ final class SessionViewController: NSViewController {
                 }
                 if case .reconnecting = previous {
                 } else {
-                    announce("Reconnecting to “\(connection.name)”, attempt \(attempt) of \(SessionStatusView.reconnectAttemptLimit)")
+                    announce("Reconnecting to “\(displayedConnection.name)”, attempt \(attempt) of \(SessionStatusView.reconnectAttemptLimit)")
                 }
                 overlays?.reconnecting(attempt: attempt)
             case .disconnected(let reason):
@@ -747,7 +764,7 @@ final class SessionViewController: NSViewController {
                     responder: reported.responder, fields: reported.fields)
                 : reported
             dismissChallenge()
-            credentialDraft = SessionCredentialDraft(challenge: challenge, password: credentials?.password ?? "")
+            credentialDraft = SessionCredentialDraft(challenge: challenge, password: credentials?.value(for: attemptConnection)?.password ?? "")
             pendingPrompt = .credentials(UUID(), challenge)
             cancelChallenge = { challenge.responder.respond(nil) }
             presentWhenShown { [weak self] window in self?.showCredentials(challenge, on: window) }
@@ -788,7 +805,7 @@ final class SessionViewController: NSViewController {
         let promptID = pendingPrompt?.id
         guard let credentialDraft else { return }
         let form = SessionCredentialsView(
-            challenge: challenge, computerName: connection.name, address: connection.displayAddress,
+            challenge: challenge, computerName: attemptConnection.name, address: attemptConnection.displayAddress,
             showsDomain: attemptConnection.kind == .rdp, draft: credentialDraft,
             onCancel: { [weak self] in
                 guard let self, let promptID, pendingPrompt?.id == promptID else { return }

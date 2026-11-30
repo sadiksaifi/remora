@@ -7,10 +7,10 @@ import UniformTypeIdentifiers
 import VideoToolbox
 
 public struct ScreenshotDestination: CaptureDestination {
-    private let folder: @Sendable () -> URL?
+    private let folder: @MainActor @Sendable () -> URL?
 
     /// `folder` runs for each capture and returns nil to use the macOS screenshot location.
-    public init(folder: @escaping @Sendable () -> URL? = { nil }) {
+    public init(folder: @escaping @MainActor @Sendable () -> URL? = { nil }) {
         self.folder = folder
     }
 
@@ -29,7 +29,7 @@ public struct ScreenshotDestination: CaptureDestination {
         return url
     }
 
-    public func reserve(connectionName: String, extension suffix: String) throws -> URL {
+    @MainActor public func reserve(connectionName: String, extension suffix: String) throws -> URL {
         let directory = folder() ?? Self.screenshotLocation
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

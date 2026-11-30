@@ -5,6 +5,7 @@ import RemoraControl
 struct SettingsCommand: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "settings", abstract: "Read and change Remora settings.",
+        discussion: "Remora uses settings.json in its configuration directory. Get reports the effective values, including defaults.",
         subcommands: [Get.self, Set.self, Reset.self, Permission.self, CLI.self])
     @OptionGroup var options: CommonOptions
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Create the GitHub release for a tag with the DMG, SHA256SUMS and appcast.xml in build/release/dist."
+#MISE description="Create the GitHub release for a tag with the DMG, SHA256SUMS, appcast and configuration schemas in build/release/dist."
 #USAGE arg "<tag>" help="Stable release tag, for example v1.2.3"
 #USAGE arg "<commit>" help="Commit the tag must point to on origin"
 set -euo pipefail
@@ -12,6 +12,12 @@ dmg="Remora-$version-macos-arm64.dmg"
 [[ $(cut -d ' ' -f 3- "$dist/SHA256SUMS") == "$dmg" ]] || { echo "$dist/SHA256SUMS does not list only $dmg" >&2; exit 1; }
 (cd "$dist" && shasum -a 256 --check SHA256SUMS)
 grep -qF "url=\"https://github.com/sadiksaifi/remora/releases/download/$tag/$dmg\"" "$dist/appcast.xml" || { echo "$dist/appcast.xml does not offer $dmg" >&2; exit 1; }
+for schema in connections settings; do
+    grep -qF "\"\$id\": \"https://remora.peblon.com/schema-store/$tag/$schema.json\"" "$dist/$schema.json" || {
+        echo "$dist/$schema.json has the wrong schema URL" >&2
+        exit 1
+    }
+done
 notes=$(mktemp)
 trap 'rm -f "$notes"' EXIT
 {
@@ -21,4 +27,4 @@ trap 'rm -f "$notes"' EXIT
 } > "$notes"
 remote=$(gh api "repos/{owner}/{repo}/commits/refs/tags/$tag" --jq .sha)
 [[ $remote == "$commit" ]] || { echo "Tag $tag points to $remote on origin, not $commit" >&2; exit 1; }
-gh release create "$tag" --verify-tag --latest --title "Remora $version" --notes-file "$notes" "$dist/$dmg" "$dist/SHA256SUMS" "$dist/appcast.xml"
+gh release create "$tag" --verify-tag --latest --title "Remora $version" --notes-file "$notes" "$dist/$dmg" "$dist/SHA256SUMS" "$dist/appcast.xml" "$dist/connections.json" "$dist/settings.json"

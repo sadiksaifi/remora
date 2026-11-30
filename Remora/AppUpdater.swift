@@ -28,8 +28,10 @@ final class AppUpdater: NSObject {
                 "Updates are off: the app names the feed \(feed, privacy: .public) but no SUPublicEDKey to verify updates with.")
             return
         }
-        controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)
+        controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
     }
+
+    func start() { controller?.startUpdater() }
 
     /// A new Check for Updates… item, or nil when this build has no updates. It also brings a waiting update's alert forward.
     /// Sparkle disables it while a check runs.

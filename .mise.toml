@@ -56,8 +56,17 @@ run = "set -o pipefail; git ls-files -z --cached --others --exclude-standard '*.
 
 [tasks.check]
 description = "Lint, build and test, and check that the committed Remora.xcodeproj matches project.yml. Run it before pushing or opening a PR."
-depends = ["lint", "build", "test", "test:mvs"]
+depends = ["lint", "build", "test", "test:mvs", "schema:check"]
 run = "git diff --exit-code --stat -- Remora.xcodeproj || { echo 'Remora.xcodeproj did not match project.yml. It is regenerated now; commit it.' >&2; exit 1; }"
+
+[tasks."schema:check"]
+description = "Check the configuration schemas and their example documents."
+run = "uv run --no-project --script Tools/config-schemas.py"
+
+[tasks."release:schemas"]
+description = "Validate and write the configuration schemas for this release."
+usage = 'arg "<version>" help="Stable release version, for example 1.2.3"; arg "<output>" help="Directory for the release schemas"'
+run = "uv run --no-project --script Tools/config-schemas.py --release {{usage.version | quote}} {{usage.output | quote}}"
 
 [tasks."site:dev"]
 description = "Serve the website in site/ at http://localhost:8787, as Cloudflare serves it."

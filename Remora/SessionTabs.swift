@@ -74,12 +74,30 @@ final class SessionTabs {
         sessions[id]
     }
 
+    func reloadConnections(allowLastGood: Bool = false) throws {
+        let before = Dictionary(uniqueKeysWithValues: connectionStore.connections.map { ($0.id, $0) })
+        do {
+            try connectionStore.reload()
+        } catch let issue as ConfigurationFailure {
+            if allowLastGood, connectionStore.hasLoaded { return }
+            throw issue
+        }
+        for connection in connectionStore.connections where before[connection.id] != connection {
+            update(connection)
+        }
+    }
+
     /// Opens or reuses a tab. Background callers leave selection unchanged. Ended tabs reconnect in place.
     /// The command line passes its program's label as `agent`. Returns true when it started a new session.
     @discardableResult
-    func open(_ connection: Connection, select shouldSelect: Bool = true, agent: String? = nil, resolution: ConnectionResolution? = nil) -> Bool {
+    func open(_ connection: Connection, select shouldSelect: Bool = true, agent: String? = nil, resolution: ConnectionResolution? = nil) throws -> Bool {
         let id = connection.id
         if let existing = sessions[id] {
+            if existing.state.isLive, !connection.hasSameAccount(as: existing.attemptConnection) {
+                throw ControlFailure(
+                    .sessionExists, "This profile has an active session for a different account.",
+                    hint: "Disconnect the existing session before connecting to the edited profile.")
+            }
             if shouldSelect { select(id) }
             guard !existing.state.isLive else { return false }
             existing.update(connection)
@@ -93,10 +111,19 @@ final class SessionTabs {
             return true
         }
         let session = SessionViewController(
-            connection: connection, credentialStore: credentialStore,
+            connection: connection,
+            loadSavedPassword: { [connectionStore, credentialStore] in try connectionStore.password(for: $0, using: credentialStore) },
             onStateChange: { [weak self] state in
                 guard let self else { return }
-                update(id) { $0.state = state }
+                let title = sessions[id]?.displayedConnection.name
+                update(id) {
+                    $0.state = state
+                    if let title { $0.title = title }
+                }
+                guard state == .connected,
+                    let attempt = sessions[id]?.attemptConnection,
+                    connectionStore.connections.contains(where: { $0.hasSameAccount(as: attempt) })
+                else { return }
                 do { try connectionStore.sessionChanged(to: state, id: id) } catch {
                     Logger(subsystem: "com.peblon.remora", category: "Session").error(
                         "Could not save the last-connected date: \(String(describing: error), privacy: .public)")
@@ -111,21 +138,24 @@ final class SessionTabs {
                 resolvedPrompts.append(prompt)
                 if resolvedPrompts.count > 64 { resolvedPrompts.removeFirst() }
             },
-            onRememberCredentials: { [weak self] credentials in
-                guard let self,
+            onRememberCredentials: { [weak self] attempt, credentials in
+                guard let self else { throw ControlFailure(.appUnavailable, "Remora is stopping.") }
+                try reloadConnections()
+                guard
                     let current = connectionStore.connections.first(where: { $0.id == id })
                 else {
                     throw ControlFailure(.notFound, "The saved connection was deleted.")
                 }
+                guard attempt.hasSameAccount(as: current) else {
+                    throw ControlFailure(.storeFailed, "The saved account changed during this attempt.", hint: "Reconnect to the current saved profile.")
+                }
                 let updated = try ConnectionPatch(username: credentials.username, domain: credentials.domain).applying(to: current)
-                do { try connectionStore.update(updated) } catch { throw ControlFailure(.storeFailed, "Could not save account metadata.") }
+                do { try connectionStore.update(updated, replacingPassword: true) } catch {
+                    throw ControlFailure(.storeFailed, "Could not save account metadata.")
+                }
                 self.update(updated)
                 do {
-                    if credentials.password.isEmpty {
-                        try credentialStore.removePassword(for: id)
-                    } else {
-                        try credentialStore.setPassword(credentials.password, for: id)
-                    }
+                    try connectionStore.setPassword(credentials.password, for: updated, using: credentialStore)
                 } catch {
                     throw ControlFailure(
                         .credentialFailed, "Account metadata was saved, but the password operation failed.", details: .object(["recordSaved": .bool(true)]))
@@ -151,7 +181,7 @@ final class SessionTabs {
     func update(_ connection: Connection) {
         guard let session = sessions[connection.id] else { return }
         session.update(connection)
-        update(connection.id) { $0.title = connection.name }
+        update(connection.id) { $0.title = session.displayedConnection.name }
     }
 
     /// Shows the tab, or the connections list for nil.

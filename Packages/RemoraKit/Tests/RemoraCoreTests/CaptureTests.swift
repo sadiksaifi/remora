@@ -293,7 +293,7 @@ private func movieMediaDuration(_ data: Data, range: Range<Int>? = nil) -> Doubl
     return nil
 }
 
-@Test func screenshotDestinationSavesToTheChosenFolder() throws {
+@MainActor @Test func screenshotDestinationSavesToTheChosenFolder() throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }

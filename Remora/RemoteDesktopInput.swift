@@ -83,7 +83,7 @@ final class RemoteDesktopInput: NSObject {
             }
             return handled ? nil : event
         }
-        center.addObserver(self, selector: #selector(settingsChanged(_:)), name: UserDefaults.didChangeNotification, object: nil)
+        center.addObserver(self, selector: #selector(settingsChanged(_:)), name: AppSettings.didChange, object: nil)
         center.addObserver(self, selector: #selector(focusLost(_:)), name: NSWindow.didResignKeyNotification, object: window)
         center.addObserver(self, selector: #selector(focusLost(_:)), name: NSApplication.didResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(focusGained(_:)), name: NSWindow.didBecomeKeyNotification, object: window)

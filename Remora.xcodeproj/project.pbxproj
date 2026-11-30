@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		184B1CDBC2176E82003D8FF3 /* ClipboardCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1DA8E222592E8458A63660D /* ClipboardCommands.swift */; };
+		189577C835ECF25859EEF3AA /* schemas in Resources */ = {isa = PBXBuildFile; fileRef = 12FB130BF0551E261824DF90 /* schemas */; };
 		2B90048E1C415F08629B0F65 /* remora in Embed Dependencies */ = {isa = PBXBuildFile; fileRef = 00A12A4D5662F66E68A846F4 /* remora */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		36942A6BC008F4DCAE232FCF /* PromptCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4B73C5B05D6A343D4717514 /* PromptCommands.swift */; };
 		3DD3F2D30298024A67E8AA6A /* RemoraControl in Frameworks */ = {isa = PBXBuildFile; productRef = 60133FC969A2D683DBDC1397 /* RemoraControl */; };
@@ -56,6 +57,7 @@
 /* Begin PBXFileReference section */
 		00A12A4D5662F66E68A846F4 /* remora */ = {isa = PBXFileReference; includeInIndex = 0; path = remora; sourceTree = BUILT_PRODUCTS_DIR; };
 		032183C95484016E7FA4168D /* ApplicationClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationClient.swift; sourceTree = "<group>"; };
+		12FB130BF0551E261824DF90 /* schemas */ = {isa = PBXFileReference; lastKnownFileType = folder; path = schemas; sourceTree = SOURCE_ROOT; };
 		138AE6D8487D62E879520635 /* SettingsCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsCommands.swift; sourceTree = "<group>"; };
 		32288A5FADB0939E34A8C07D /* ConnectionCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionCommands.swift; sourceTree = "<group>"; };
 		4DC27472693A2B19F629E343 /* SkillCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SkillCommands.swift; sourceTree = "<group>"; };
@@ -125,6 +127,7 @@
 			isa = PBXGroup;
 			children = (
 				C5EC201A8ADAB7EA85ABF992 /* licenses */,
+				12FB130BF0551E261824DF90 /* schemas */,
 				F0BF86DBEFD17FE6CE62F9E8 /* Packages */,
 				C5CDBF053038F5C0A7637D02 /* Remora */,
 				56F0691862A0747BF0D09712 /* RemoraCLI */,
@@ -271,6 +274,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				BF043928244705CEE24238D0 /* licenses in Resources */,
+				189577C835ECF25859EEF3AA /* schemas in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
