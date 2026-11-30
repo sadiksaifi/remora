@@ -507,7 +507,10 @@ extension CommandLineController {
             throw ControlFailure(.actionNotSupported, "Apple Screen Sharing does not resize the remote desktop.", disposition: .notDelivered)
         }
         let id = session.attemptID
-        try session.resize(.fixed(width: width, height: height))
+        // resize(_:) checks support and size before it sends anything, so its refusals change nothing.
+        do { try session.resize(.fixed(width: width, height: height)) } catch let failure as ControlFailure {
+            throw failure.disposition == nil ? failure.with(.notDelivered) : failure
+        }
         guard session.desktopSize != .init(width: width, height: height) else {
             return .object(["connection_id": .string(session.connection.id.uuidString), "desktop": size(.init(width: width, height: height))])
         }
