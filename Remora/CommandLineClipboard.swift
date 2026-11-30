@@ -26,9 +26,8 @@ extension CommandLineController {
             try requireConnected(session)
             if let control { try session.checkControl(control, for: .change) }
             if let text, session.remoteClipboard.status != .notReady {
-                // Each secret stays masked until eight newer ones replace it, so no read returns it while it may still be offered or copied back.
-                if try request.flag("secret"), !text.isEmpty { session.secretClipboardTexts = Array((session.secretClipboardTexts + [text]).suffix(8)) }
-                let before = session.remoteClipboard.status
+                if try request.flag("secret") { session.rememberSecret(text) }
+                let before = session.remoteClipboard.revision
                 // An empty offer clears an RDP or VNC clipboard, and Apple Screen Sharing clears the Mac's pasteboard.
                 try session.offerClipboardText(text)
                 try await waitForOffer(session, text: text, before: before, attempt: id, until: deadline)
@@ -42,7 +41,7 @@ extension CommandLineController {
                 }
                 let received = if case .received = session.remoteClipboard.status { true } else { false }
                 // Secret text stays out of every envelope, including a later read of the offer or a copy the remote sends back.
-                let secret = session.secretClipboardTexts.contains(value)
+                let secret = session.secretTexts.contains(value)
                 return .object(["text": secret ? .null : .string(value), "source": .string(received ? "received" : "offered")])
             case .unavailable: throw ControlFailure(.actionNotSupported, "The remote clipboard does not offer text.")
             case .failed: throw ControlFailure(.actionFailed, kind: "backend_failed", "The remote clipboard transfer failed.")
@@ -62,14 +61,15 @@ extension CommandLineController {
 
     /// Waits until the backend reports that it sent the offer. A peer that cannot encode the text fails instead.
     private func waitForOffer(
-        _ session: SessionViewController, text: String, before: RemoteClipboard.Status, attempt: UUID, until deadline: ContinuousClock.Instant
+        _ session: SessionViewController, text: String, before: UInt64, attempt: UUID, until deadline: ContinuousClock.Instant
     ) async throws {
         do {
             while true {
-                switch session.remoteClipboard.status {
+                // Only a status newer than the submission answers it, so an earlier offer of the same text confirms nothing.
+                switch session.remoteClipboard.revision > before ? session.remoteClipboard.status : nil {
                 // The remote sees the requested text only once the offer holds it. An empty offer can carry no text flavor at all.
-                case .offered(let flavors) where (RemoteClipboard.plainText(in: flavors) ?? "") == text: return
-                case .failed where before != .failed:
+                case .offered(let flavors)? where (RemoteClipboard.plainText(in: flavors) ?? "") == text: return
+                case .failed?:
                     throw ControlFailure(
                         .actionFailed, kind: "backend_failed", "The remote clipboard could not take this text.", disposition: .notDelivered)
                 default: break

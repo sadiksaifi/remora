@@ -48,8 +48,14 @@ final class SessionViewController: NSViewController {
     private(set) var attemptResolution: ConnectionResolution?
     /// `session end` is closing this tab, so nobody can take control of it.
     var isEnding = false
-    /// The texts that recent `clipboard set --stdin` calls offered. `clipboard get` never returns them, from either side.
-    var secretClipboardTexts: [String] = []
+    /// Recent `--stdin` texts from `clipboard set` and `keyboard text`, with each typed line. `clipboard get` never returns them, from
+    /// either side, so a secret stays masked while it may still be offered or copied back.
+    private(set) var secretTexts: [String] = []
+    func rememberSecret(_ text: String) {
+        let parts = [text] + text.split(whereSeparator: \.isNewline).map(String.init)
+        let added = parts.filter { !$0.isEmpty && !secretTexts.contains($0) }
+        secretTexts = Array((secretTexts + added).suffix(32))
+    }
     private var commandLine = false
     /// Follows human control ownership, independently of who opened the tab.
     var allowsMacClipboardSync = true {

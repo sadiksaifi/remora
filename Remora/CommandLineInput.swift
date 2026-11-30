@@ -109,6 +109,7 @@ extension CommandLineController {
                     return true
                 })
         }
+        if request.command == "keyboard.text", try request.flag("secret"), let text = try request.string("text") { session.rememberSecret(text) }
         do {
             // Windows drops input that arrives before its paused display updates resume. The redraw confirms the resume.
             // After three seconds, or half the time the input itself leaves spare, the input goes anyway:
@@ -185,6 +186,11 @@ extension CommandLineController {
             } catch let failure as CaptureFailure {
                 let failure = Self.failure(failure)
                 result["after_action"] = .object(["error": .object(["code": .string(failure.code.rawValue), "message": .string(failure.message)])])
+            } catch {
+                // The input was delivered, so a failed file write belongs to the screenshot, not the command.
+                result["after_action"] = .object([
+                    "error": .object(["code": .string(ControlFailure.Code.actionFailed.rawValue), "message": .string(error.localizedDescription)])
+                ])
             }
         }
         return .object(result)

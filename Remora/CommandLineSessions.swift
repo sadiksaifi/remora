@@ -363,6 +363,8 @@ extension CommandLineController {
     private func answer(_ session: SessionViewController, challenge text: String, _ request: ControlRequest) throws {
         let changed = ControlFailure(.sessionNotReady, kind: "challenge_changed", "The challenge was answered or replaced.", disposition: .notDelivered)
         guard let id = UUID(uuidString: text), let prompt = session.pendingPrompt, prompt.id == id else { throw changed }
+        // Answering moves the session forward, so the person's take over or stop binds it like input.
+        try session.checkUserHold()
         switch prompt {
         case .certificate(_, let challenge):
             guard let fingerprint = try request.string("trust_certificate") else {
