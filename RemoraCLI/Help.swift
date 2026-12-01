@@ -91,18 +91,6 @@ enum Help {
           settings     Get, set, and reset Remora settings.
           skill        Install and uninstall the Remora skill.
           version      Print the Remora version.
-
-        Every command prints one JSON line. On failure, error.code names the case,
-        error.suggestion says what to do next, and error.disposition.retry says whether
-        the same command is safe to send again.
-
-        A typical task:
-          remora connection list
-          remora session start <connection-id> --background
-          remora control start <connection-id> --client <name>
-          remora screenshot <connection-id>
-          remora mouse click <control-id> --xy <x,y> --image <image-id> --screenshot
-          remora control stop <control-id>
         """,
         "connection": """
         List, create, update, and remove connections.
