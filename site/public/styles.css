@@ -235,9 +235,9 @@ h1 {
 }
 
 .intro {
-    max-width: 39rem;
+    max-width: 50rem;
     margin: 1.25rem auto 0;
-    font-size: clamp(1.1875rem, 2.1vw, 1.5rem);
+    font-size: clamp(1.1875rem, 2.1vw, 1.625rem);
     line-height: 1.33;
 }
 

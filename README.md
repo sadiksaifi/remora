@@ -7,7 +7,7 @@
 
 <h1 align="center">Remora</h1>
 
-<p align="center">Remora is a fast, native RDP and VNC client for your Mac. Connect to Windows, Mac and Linux machines, and let agents like Claude Code, Codex and OpenCode control them.</p>
+<p align="center">Remora is a fast, native remote desktop client for macOS with RDP and VNC support. Connect to Windows, Mac, and Linux machines, and let AI agents like Claude Code, Codex, and OpenCode control them.</p>
 
 <p align="center">
   <a href="https://github.com/sadiksaifi/remora/releases/latest"><img alt="Download for macOS" src="https://img.shields.io/badge/Download-macOS-10B981?style=for-the-badge&labelColor=1F2937&logo=apple&logoColor=white"></a>
