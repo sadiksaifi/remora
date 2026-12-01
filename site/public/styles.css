@@ -235,10 +235,15 @@ h1 {
 }
 
 .intro {
-    max-width: 39rem;
+    max-width: 52rem;
     margin: 1.25rem auto 0;
-    font-size: clamp(1.1875rem, 2.1vw, 1.5rem);
+    font-size: clamp(1.1875rem, 2.1vw, 1.625rem);
     line-height: 1.33;
+}
+
+/* Each sentence wraps as a whole, so a narrow screen breaks between sentences. */
+.intro span {
+    display: inline-block;
 }
 
 .hero .button,
