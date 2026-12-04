@@ -71,13 +71,17 @@ final class RemoteDesktopView: NSView {
             stopPanning()
             pan = .zero
             placementChanged()
-            if showsActualSize { panIndicator.flash(content: screenRect, in: bounds) }
+            if showsActualSize { panIndicator.flash(content: screenRect, in: bounds) } else { panIndicator.hide() }
         }
     }
     private var pan = CGPoint.zero
     private var zoom: DesktopGeometry.Zoom { showsActualSize ? .actualSize(pan: pan) : .toFit }
+    /// The renderer's placement: the drawable's whole pixels in points, so input maps to the pixels drawn.
     private func geometry(zoom: DesktopGeometry.Zoom? = nil) -> DesktopGeometry {
-        DesktopGeometry(remoteSize: remoteSize, viewSize: bounds.size, backingScale: window?.backingScaleFactor ?? 1, zoom: zoom ?? self.zoom)
+        let scale = metalLayer.contentsScale
+        let drawable = metalLayer.drawableSize
+        let viewSize = drawable.width > 0 ? CGSize(width: drawable.width / scale, height: drawable.height / scale) : bounds.size
+        return DesktopGeometry(remoteSize: remoteSize, viewSize: viewSize, backingScale: scale, zoom: zoom ?? self.zoom)
     }
     /// At Actual Size, a pointer this close to an edge, or dragged past it, pans that way.
     private static let panEdge: CGFloat = 4
@@ -288,8 +292,10 @@ final class RemoteDesktopView: NSView {
     }
 
     /// Maps this flipped view's points to top-left remote pixel coordinates.
-    /// Letterbox bars and the exclusive right/bottom edges return nil. No input is sent.
+    /// Letterbox bars, the exclusive right/bottom edges, and points outside the view, such as a drag past an edge
+    /// over remote pixels that Actual Size keeps out of sight, return nil. No input is sent.
     func remotePoint(for viewPoint: NSPoint) -> CGPoint? {
+        guard bounds.contains(viewPoint) else { return nil }
         // Work in flipped view points. AppKit's backing conversion can reverse Y
         // for a layer-backed view; the desktop's scale cancels the backing scale.
         return geometry().remotePoint(
@@ -298,7 +304,9 @@ final class RemoteDesktopView: NSView {
     }
 
     private func updateDrawableSize() {
-        let size = convertToBacking(bounds).size
+        // Whole pixels, the size of the drawable texture the renderer places the desktop in.
+        let backing = convertToBacking(bounds).size
+        let size = CGSize(width: backing.width.rounded(), height: backing.height.rounded())
         let scale = window?.backingScaleFactor ?? 1
         guard size != metalLayer.drawableSize || scale != metalLayer.contentsScale else { return }
         CATransaction.begin()
@@ -347,7 +355,8 @@ final class RemoteDesktopView: NSView {
 
     private func panStep() {
         let next = nextPan()
-        guard showsActualSize, next != pan else { return stopPanning() }
+        // Panning moves the remote pointer, so it stops once the window no longer takes the pointer.
+        guard showsActualSize, next != pan, NSApp.isActive, window?.isKeyWindow == true else { return stopPanning() }
         pan = next
         placementChanged()
         panIndicator.flash(content: screenRect, in: bounds)
@@ -531,6 +540,14 @@ private final class PanIndicatorView: NSView {
                 CATransaction.commit()
             }
         }
+    }
+
+    func hide() {
+        generation += 1
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for bar in [bars.horizontal, bars.vertical] { bar.opacity = 0 }
+        CATransaction.commit()
     }
 
     private func place(_ bar: CALayer, shown: Bool, frame: CGRect) {
