@@ -1,6 +1,7 @@
 #if DEBUG
 import AppKit
 import QuartzCore
+import RemoraCore
 import Synchronization
 
 /// A borrowed CPU framebuffer, driven on a worker thread without a session backend.
@@ -107,8 +108,10 @@ final class RendererDemo: NSWindowController, NSWindowDelegate {
         let small = samples.smallCount > 0 ? samples.smallSeconds * 1_000_000 / Double(samples.smallCount) : 0
         let full = samples.fullCount > 0 ? samples.fullSeconds * 1_000_000 / Double(samples.fullCount) : 0
         window?.title = String(format: "Renderer demo | %.1f presents/s | ingest %.1f µs", presents, samples.averageMicroseconds)
-        let geometry = DesktopGeometry(remoteSize: desktop.remoteSize, drawableSize: desktop.convertToBacking(desktop.bounds).size)
-        status.stringValue = String(format: "small %.1f µs · full %.1f µs · %@", small, full, geometry.isPixelExact ? "1:1 nearest" : "aspect fit linear")
+        let geometry = DesktopGeometry(
+            remoteSize: desktop.remoteSize, viewSize: desktop.bounds.size, backingScale: desktop.window?.backingScaleFactor ?? 1)
+        status.stringValue = String(
+            format: "small %.1f µs · full %.1f µs · %@", small, full, geometry.isPixelAligned ? "pixel aligned nearest" : "aspect fit linear")
         NSLog(
             "RendererDemo paused=%@ presents/s=%.2f submitted=%llu gpu_ms=%.3f small_us=%.3f full_us=%.3f small_n=%llu full_n=%llu total_submitted=%llu failure=%@",
             samples.paused.description, presents, submitted, gpuMilliseconds, small, full, samples.smallCount, samples.fullCount,

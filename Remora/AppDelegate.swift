@@ -306,6 +306,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fullScreen = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(.separator())
+        for item in MainWindowController.makeZoomItems() { viewMenu.addItem(item) }
+        viewMenu.addItem(.separator())
         let arrows = [NSRightArrowFunctionKey, NSLeftArrowFunctionKey].map { String(UnicodeScalar(UInt16($0))!) }
         viewMenu.addItem(withTitle: "Show Next Display", action: #selector(MainWindowController.showNextDisplay(_:)), keyEquivalent: arrows[0])
             .keyEquivalentModifierMask = [.control, .option, .command]

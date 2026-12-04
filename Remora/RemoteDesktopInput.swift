@@ -276,12 +276,18 @@ final class RemoteDesktopInput: NSObject {
     }
 
     func pointer(_ event: NSEvent, down: Bool? = nil) {
+        guard let view else { return }
+        pointer(at: view.convert(event.locationInWindow, from: nil), buttonNumber: event.buttonNumber, down: down)
+    }
+
+    /// Moves the remote pointer to a point in the view, holding the pressed buttons.
+    func pointer(at viewPoint: NSPoint, buttonNumber: Int = 0, down: Bool? = nil) {
         if !allowsHumanInput, connected, down == true { onBlockedInput?() }
         guard allowsHumanInput, connected, let input, let view else { return }
         if down == true { view.window?.makeFirstResponder(view) }
-        let point = view.remotePoint(for: view.convert(event.locationInWindow, from: nil))
+        let point = view.remotePoint(for: viewPoint)
         let button: PointerButtons
-        switch event.buttonNumber {
+        switch buttonNumber {
         case 0: button = .left
         case 1: button = .right
         case 2: button = .middle

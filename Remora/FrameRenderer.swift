@@ -109,12 +109,14 @@ final class FrameRenderer: FrameSink, Sendable {
                 dirtyRectangles: dirty.map { .init(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }))
     }
 
+    /// Draws the desktop placed by `zoom` in the layer's points.
     @MainActor
     func present(
-        on layer: CAMetalLayer, redraw: Bool, interval: CFTimeInterval,
+        on layer: CAMetalLayer, zoom: DesktopGeometry.Zoom, redraw: Bool, interval: CFTimeInterval,
         didComplete: @escaping @MainActor @Sendable (CGSize?) -> Void
     ) {
         let drawableSize = layer.drawableSize
+        let backingScale = layer.contentsScale
         guard drawableSize.width > 0, drawableSize.height > 0 else { return }
         let deadline = presentation.withLock { state -> CFTimeInterval? in
             guard !state.inFlight else {
@@ -128,7 +130,9 @@ final class FrameRenderer: FrameSink, Sendable {
         // draw(on:) calls only nextDrawable() on the layer, which is safe off the main thread.
         nonisolated(unsafe) let layer = layer
         presentationQueue.asyncAfter(deadline: .now() + max(0, deadline - CACurrentMediaTime())) { [self] in
-            autoreleasepool { draw(on: layer, redraw: redraw, interval: interval, didComplete: didComplete) }
+            autoreleasepool {
+                draw(on: layer, zoom: zoom, backingScale: backingScale, redraw: redraw, interval: interval, didComplete: didComplete)
+            }
         }
     }
 
@@ -147,7 +151,7 @@ final class FrameRenderer: FrameSink, Sendable {
     }
 
     private func draw(
-        on layer: CAMetalLayer, redraw: Bool, interval: CFTimeInterval,
+        on layer: CAMetalLayer, zoom: DesktopGeometry.Zoom, backingScale: CGFloat, redraw: Bool, interval: CFTimeInterval,
         didComplete: @escaping @MainActor @Sendable (CGSize?) -> Void
     ) {
         let submittedRevision = presentation.withLock { $0.submittedRevision }
@@ -167,15 +171,25 @@ final class FrameRenderer: FrameSink, Sendable {
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 1)
         do {
             let submission = try desktop.submit { texture, command in
-                guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.allocationFailed }
                 let size = CGSize(width: texture.width, height: texture.height)
                 let drawableSize = CGSize(width: drawable.texture.width, height: drawable.texture.height)
-                let geometry = DesktopGeometry(remoteSize: size, drawableSize: drawableSize)
-                let rect = geometry.contentRect
-                encoder.setViewport(MTLViewport(originX: rect.minX, originY: rect.minY, width: rect.width, height: rect.height, znear: 0, zfar: 1))
+                let geometry = DesktopGeometry(
+                    remoteSize: size, viewSize: CGSize(width: drawableSize.width / backingScale, height: drawableSize.height / backingScale),
+                    backingScale: backingScale, zoom: zoom)
+                let rect = geometry.pixelRect
+                // A viewport stays inside the drawable, so a desktop larger than the view draws its visible part.
+                let visible = rect.intersection(CGRect(origin: .zero, size: drawableSize))
+                guard !visible.isNull, visible.width > 0, visible.height > 0 else { throw Failure.invalidFrame }
+                guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw Failure.allocationFailed }
+                var region = SIMD4<Float>(
+                    Float((visible.minX - rect.minX) / rect.width), Float((visible.minY - rect.minY) / rect.height),
+                    Float(visible.width / rect.width), Float(visible.height / rect.height))
+                encoder.setViewport(
+                    MTLViewport(originX: visible.minX, originY: visible.minY, width: visible.width, height: visible.height, znear: 0, zfar: 1))
                 encoder.setRenderPipelineState(pipeline)
+                encoder.setVertexBytes(&region, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
                 encoder.setFragmentTexture(texture, index: 0)
-                encoder.setFragmentSamplerState(geometry.isPixelExact ? nearest : linear, index: 0)
+                encoder.setFragmentSamplerState(geometry.isPixelAligned ? nearest : linear, index: 0)
                 encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
                 encoder.endEncoding()
                 let signpost = OSSignpostID(log: renderLog)

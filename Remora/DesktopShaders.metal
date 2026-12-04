@@ -6,10 +6,11 @@ struct DesktopVertex {
     float2 uv;
 };
 
-vertex DesktopVertex remoraDesktopVertex(uint index [[vertex_id]]) {
+/// The viewport covers the visible part of the desktop, which `visible` gives as texture origin and size.
+vertex DesktopVertex remoraDesktopVertex(uint index [[vertex_id]], constant float4 &visible [[buffer(0)]]) {
     const float2 positions[] = { {-1, 1}, {-1, -1}, {1, 1}, {1, -1} };
     const float2 coordinates[] = { {0, 0}, {0, 1}, {1, 0}, {1, 1} };
-    return { float4(positions[index], 0, 1), coordinates[index] };
+    return { float4(positions[index], 0, 1), visible.xy + coordinates[index] * visible.zw };
 }
 
 fragment half4 remoraDesktopFragment(DesktopVertex input [[stage_in]],

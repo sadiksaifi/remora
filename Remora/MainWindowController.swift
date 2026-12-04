@@ -418,6 +418,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         guard let session = targetSession(sender) else { return }
         Task { await session.stopRecording() }
     }
+    @objc func zoomDesktopToFit(_ sender: Any?) { targetSession(sender)?.setActualSize(false) }
+    @objc func showDesktopActualSize(_ sender: Any?) { targetSession(sender)?.setActualSize(true) }
     @objc func showNextDisplay(_ sender: Any?) { sessionTabs.selectedSession?.selectAdjacentDisplay(forward: true) }
     @objc func showPreviousDisplay(_ sender: Any?) { sessionTabs.selectedSession?.selectAdjacentDisplay(forward: false) }
 
@@ -461,6 +463,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
                 item.state = display.id == shown ? .on : .off
                 return item
             }
+    }
+
+    /// Zoom to Fit and Actual Size, for the View menu and the More menu. Validation sets their checkmarks.
+    static func makeZoomItems() -> [NSMenuItem] {
+        [
+            NSMenuItem(title: "Zoom to Fit", action: #selector(zoomDesktopToFit(_:)), keyEquivalent: ""),
+            NSMenuItem(title: "Actual Size", action: #selector(showDesktopActualSize(_:)), keyEquivalent: ""),
+        ]
     }
 
     /// Capture Keyboard and Show Key Presses, for the Session menu and the More menu. Validation sets their checkmarks.
@@ -556,6 +566,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             return session?.isConnected == true
         case #selector(chooseDisplay(_:)), #selector(showNextDisplay(_:)), #selector(showPreviousDisplay(_:)):
             return sessionTabs.selectedSession?.canChooseDisplay == true
+        case #selector(zoomDesktopToFit(_:)), #selector(showDesktopActualSize(_:)):
+            let actualSize = session?.showsActualSize == true
+            menuItem.state = (menuItem.action == #selector(showDesktopActualSize(_:))) == actualSize ? .on : .off
+            return session?.canChooseZoom == true
         case #selector(toggleShowKeyPresses(_:)):
             menuItem.state = AppSettings.showKeyPresses ? .on : .off
             return true
@@ -682,6 +696,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         }
         let groups = [
             displayItems(for: session),
+            session.canChooseZoom ? Self.makeZoomItems() : [],
             Self.makeKeyboardItems(),
             Self.makeCaptureItems(),
             [NSMenuItem(title: "Send Ctrl-Alt-Delete", action: #selector(sendCtrlAltDelete(_:)), keyEquivalent: "")],
