@@ -11,7 +11,13 @@ final class RemoteDesktopView: NSView {
             window?.invalidateCursorRects(for: self)
         }
     }
-    func setSessionConnected(_ connected: Bool) { desktopInput.setConnected(connected) }
+    func setSessionConnected(_ connected: Bool) {
+        sessionConnected = connected
+        if !connected { stopPanning() }
+        desktopInput.setConnected(connected)
+    }
+    /// A desktop that is not connected shows its last picture and does not pan.
+    private var sessionConnected = false
     func sendCtrlAltDelete() { desktopInput.sendCtrlAltDelete() }
 
     var allowsHumanInput: Bool {
@@ -333,7 +339,7 @@ final class RemoteDesktopView: NSView {
 
     /// Pans while the pointer is at an edge that has more of the remote screen beyond it.
     private func updatePanning(at point: NSPoint) {
-        guard showsActualSize else { return }
+        guard showsActualSize, sessionConnected else { return }
         func direction(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
             value < low + Self.panEdge ? -1 : value > high - Self.panEdge ? 1 : 0
         }
@@ -360,9 +366,12 @@ final class RemoteDesktopView: NSView {
         pan = next
         placementChanged()
         panIndicator.flash(content: screenRect, in: bounds)
-        // The remote pointer stays under the local one, at the view's edge during a drag past it.
+        // The remote pointer follows the local one, held to the part of the desktop in view, so a drag past an edge
+        // or into a letterbox bar keeps its remote end at the visible edge.
+        let visible = screenRect.intersection(bounds)
+        guard !visible.isNull, visible.width >= 1, visible.height >= 1 else { return }
         let inside = NSPoint(
-            x: min(max(panPointer.x, bounds.minX), bounds.maxX - 1), y: min(max(panPointer.y, bounds.minY), bounds.maxY - 1))
+            x: min(max(panPointer.x, visible.minX), visible.maxX - 1), y: min(max(panPointer.y, visible.minY), visible.maxY - 1))
         desktopInput.pointer(at: inside)
     }
 

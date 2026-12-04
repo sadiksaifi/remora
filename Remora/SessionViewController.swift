@@ -233,6 +233,8 @@ final class SessionViewController: NSViewController {
         }
         attemptResolution = resolution
         display.followsWindow = false
+        // A remembered Actual Size applies again once the desktop no longer follows the window.
+        applyZoom()
         session?.requestResize(.init(width: width, height: height), scale: 1)
     }
 
