@@ -118,6 +118,22 @@ final class SessionViewController: NSViewController {
     /// False while a remote with displays switches, fails to switch, or has not shown one yet.
     var displayIsReady: Bool { displays.displays.isEmpty || displays.isReady }
 
+    /// Actual Size draws the remote screen at one remote pixel per point instead of scaling it to fit the window.
+    /// The choice lasts as long as the tab, across reconnects, and is never saved.
+    private(set) var prefersActualSize = false
+    /// A remote screen that follows the window already matches it, so Zoom to Fit and Actual Size apply only
+    /// to one with its own size: a fixed resolution, or a server that does not resize.
+    var canChooseZoom: Bool { state == .connected && !followsWindow }
+    var showsActualSize: Bool { prefersActualSize && canChooseZoom }
+    private var followsWindow: Bool { display.followsWindow && supportsDynamicResize }
+
+    func setActualSize(_ actualSize: Bool) {
+        prefersActualSize = actualSize
+        applyZoom()
+    }
+
+    private func applyZoom() { desktopView?.showsActualSize = prefersActualSize && !followsWindow }
+
     /// Shows one remote display, for the tab menu, the View menu and the command line. Until the new
     /// display's first frame, the session drops input and captures and agent observations expire.
     @discardableResult
@@ -217,6 +233,8 @@ final class SessionViewController: NSViewController {
         }
         attemptResolution = resolution
         display.followsWindow = false
+        // A remembered Actual Size applies again once the desktop no longer follows the window.
+        applyZoom()
         session?.requestResize(.init(width: width, height: height), scale: 1)
     }
 
@@ -652,6 +670,7 @@ final class SessionViewController: NSViewController {
             desktopView.overlayState = inputOverlays
             updateOverlayCursor(.systemDefault)
             self.desktopView = desktopView
+            applyZoom()
             overlays = SessionOverlays(
                 desktop: desktopView, computerName: connection.name, address: connection.displayAddress,
                 cancel: { [weak session] in session?.disconnect() },
@@ -766,6 +785,7 @@ final class SessionViewController: NSViewController {
             // The window never resizes for a session. The renderer aspect-fits any desktop size.
             sessionLog.info("Desktop size: \(size.width)x\(size.height)")
         case .dynamicResizeChanged(let available):
+            applyZoom()
             if available { display.requestResize() }
         case .displaysChanged(let displays):
             applyDisplays(displays)

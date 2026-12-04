@@ -58,9 +58,13 @@ final class AgentPointerView: NSView {
         let screen = desktop.screenRect
         let scale = screen.width / desktop.remoteSize.width
         guard scale > 0 else { return }
-        if let (pill, frame) = KeyPressPill.placed(snapshot, desktop: desktop.remoteSize, pointsPerPixel: scale) {
+        // The pill sits in the part of the remote screen in sight, which is all of it unless it pans at Actual Size.
+        let visible = screen.intersection(desktop.bounds)
+        guard !visible.isNull else { return }
+        let size = CGSize(width: visible.width / scale, height: visible.height / scale)
+        if let (pill, frame) = KeyPressPill.placed(snapshot, desktop: size, pointsPerPixel: scale) {
             if keyPress.rootView.pill != pill { keyPress.rootView = KeyPressCapsule(pill: pill) }
-            keyPress.frame = frame.offsetBy(dx: screen.minX, dy: screen.minY)
+            keyPress.frame = frame.offsetBy(dx: visible.minX, dy: visible.minY)
         }
         let shown = snapshot.keyOpacity >= 1
         guard shown != keyPressShown else { return }
