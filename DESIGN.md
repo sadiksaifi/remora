@@ -14,4 +14,5 @@ The direction behind Remora's own UI.
 ## Taste
 
 - **The tab strip is ours.** System window tabs can leave their window, and a session stays in the main one.
+- **The menu bar icon turns screen sharing purple while an agent is in control.** No system color matches the system's screen capture indicator, and an agent that watches and drives a screen shares it. The agent's name shows for four seconds when it takes control, then only the purple stays until no agent is in control.
 - **Glass holds plain fills.** A selected or hovered part inside a glass surface takes a plain fill, because glass on glass doubles the rims.

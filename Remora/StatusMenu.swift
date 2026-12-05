@@ -1,11 +1,13 @@
 import AppKit
 import RemoraControl
+import RemoraCore
 
 /// The menu bar icon and its menu, present while Remora runs. The menu lists the open tabs, then the app items.
 /// It is built each time it opens, so it costs nothing while closed.
+/// While an agent controls a session, the icon sits on the screen sharing purple and names the agent at first.
 @MainActor
 final class StatusMenu: NSObject, NSMenuDelegate {
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let sessionTabs: SessionTabs
     /// Owns the agent control actions and their validation, which work while its window is closed.
     private let windowController: MainWindowController
@@ -14,6 +16,17 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let onShowTab: (UUID) -> Void
     private let onShowSettings: () -> Void
     private static let dotConfiguration = NSImage.SymbolConfiguration(pointSize: 7, weight: .regular)
+    private var badge = AgentControlBadge()
+    /// The name in the pill, kept while it slides away.
+    private var shownAgent = ""
+    /// How far the name shows, from 0 (icon only) to 1.
+    private var reveal: CGFloat = 0
+    private var revealTarget: CGFloat = 0
+    private var revealTask: Task<Void, Never>?
+    private var deadlineTask: Task<Void, Never>?
+    private var scheduledDeadline: ContinuousClock.Instant?
+    /// The menu bar turns light or dark with the wallpaper, and the purple follows it.
+    private var appearanceObservation: NSKeyValueObservation?
 
     init(
         sessionTabs: SessionTabs,
@@ -30,7 +43,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         self.onShowTab = onShowTab
         self.onShowSettings = onShowSettings
         super.init()
-        updateIcon()
+        observeTabs()
+        appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.updateIcon() }
+        }
         updater.onUpdateWaitingChange = { [weak self] in self?.updateIcon() }
         let menu = NSMenu()
         menu.delegate = self
@@ -84,7 +100,138 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         return item
     }
 
-    private func updateIcon() { statusItem.button?.image = Self.barIcon(marked: updater.updateWaiting) }
+    // MARK: Agent badge
+
+    private func observeTabs() {
+        let tabs = withObservationTracking {
+            sessionTabs.tabs
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.observeTabs() }
+        }
+        badge.update(tabs.map { .init(id: $0.id, control: $0.control, owner: $0.controlOwner, agent: $0.agentName) }, at: .now)
+        badgeDidChange()
+    }
+
+    /// Wakes when the name's time is up, and slides the name in or out to match the badge.
+    /// Tab changes that leave the badge as it was keep the running timer and animation.
+    private func badgeDidChange() {
+        if badge.deadline != scheduledDeadline {
+            scheduledDeadline = badge.deadline
+            deadlineTask?.cancel()
+            if let deadline = badge.deadline {
+                deadlineTask = Task { [weak self] in
+                    try? await Task.sleep(until: deadline)
+                    guard !Task.isCancelled, let self else { return }
+                    badge.advance(to: .now)
+                    badgeDidChange()
+                }
+            }
+        }
+        if let agent = badge.announcedAgent { shownAgent = agent }
+        let target: CGFloat = badge.announcedAgent == nil ? 0 : 1
+        if !badge.isTinted {
+            revealTask?.cancel()
+            revealTask = nil
+            reveal = 0
+            revealTarget = 0
+        } else if target != revealTarget {
+            revealTarget = target
+            return animateReveal(to: target)
+        }
+        // A running animation draws the new name or tint on its next frame.
+        if revealTask == nil { updateIcon() }
+    }
+
+    /// Grows or shrinks the pill over a quarter second. Reduce Motion shows or hides the name at once.
+    private func animateReveal(to target: CGFloat) {
+        revealTask?.cancel()
+        revealTask = nil
+        guard reveal != target, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            reveal = target
+            updateIcon()
+            return
+        }
+        let from = reveal
+        let start = ContinuousClock.now
+        revealTask = Task { [weak self] in
+            while !Task.isCancelled, let self {
+                let progress = min(1, (ContinuousClock.now - start) / Self.revealDuration)
+                // Ease out, so the pill settles into its size.
+                reveal = from + (target - from) * (1 - pow(1 - progress, 3))
+                updateIcon()
+                if progress >= 1 {
+                    revealTask = nil
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    private static let revealDuration: Duration = .milliseconds(250)
+
+    private func updateIcon() {
+        let icon = Self.barIcon(marked: updater.updateWaiting)
+        guard badge.isTinted, let icon else {
+            statusItem.button?.image = icon
+            return
+        }
+        let image = Self.agentPill(icon: icon, agent: shownAgent, reveal: reveal)
+        let agents = sessionTabs.tabs.filter { $0.control == .active }.map(\.agentName)
+        image.accessibilityDescription = "\(icon.accessibilityDescription ?? ""), \(ListFormatter.localizedString(byJoining: agents)) in control"
+        statusItem.button?.image = image
+    }
+
+    /// The purple of the system's screen capture indicator, because an agent that watches and drives a screen shares it.
+    /// The menu bar lightens what it draws, so these values show as the indicator's #7B7AEE on a dark menu bar
+    /// and #6B69D0 on a light one.
+    private static let screenSharingPurple = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark]).map { [.darkAqua, .vibrantDark].contains($0) } ?? true
+            ? NSColor(srgbRed: 0x63 / 255, green: 0x62 / 255, blue: 0xF0 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x53 / 255, green: 0x51 / 255, blue: 0xCD / 255, alpha: 1)
+    }
+
+    private static let maxNameWidth: CGFloat = 120
+
+    /// The bar icon in white on a purple rounded rectangle, with the agent's name after it as far as `reveal` shows it.
+    private static func agentPill(icon: NSImage, agent: String, reveal: CGFloat) -> NSImage {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
+        let name = NSAttributedString(
+            string: agent,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(reveal),
+                .paragraphStyle: paragraph,
+            ])
+        let padding: CGFloat = 5
+        let gap: CGFloat = 4
+        let height: CGFloat = 20
+        // A long client name ends in an ellipsis, so the pill keeps its place in a full menu bar.
+        let nameWidth = min(ceil(name.size().width), maxNameWidth)
+        let width = ceil(padding * 2 + icon.size.width + (gap + nameWidth) * reveal)
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { bounds in
+            let pill = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
+            screenSharingPurple.setFill()
+            pill.fill()
+            pill.addClip()
+            let iconRect = NSRect(origin: CGPoint(x: padding, y: (height - icon.size.height) / 2), size: icon.size)
+            // The bar icon is a black template. Drawing it, then filling over it, makes it white.
+            let white = NSImage(size: icon.size, flipped: false) { rect in
+                icon.draw(in: rect)
+                NSColor.white.set()
+                rect.fill(using: .sourceAtop)
+                return true
+            }
+            white.draw(in: iconRect)
+            if reveal > 0 {
+                let nameHeight = ceil(name.size().height)
+                name.draw(in: NSRect(x: iconRect.maxX + gap, y: (height - nameHeight) / 2, width: nameWidth, height: nameHeight))
+            }
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
 
     /// The menu bar icon: the display symbol with the pointer over its lower right corner, as in the app icon.
     /// No system symbol pairs the two, so both are drawn into one template image.

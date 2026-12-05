@@ -20,6 +20,8 @@ final class SessionTabs {
         var control = SessionControl.State.idle
         /// The client that holds or last held control.
         var agentName = ""
+        /// The control ID of the client that holds control, so a new grant under the same name counts as new.
+        var controlOwner: UUID?
         /// The shown remote display's name, or nil while the remote reports at most one display.
         var display: String?
     }
@@ -39,17 +41,19 @@ final class SessionTabs {
     init(connectionStore: ConnectionStore, credentialStore: CredentialStore) {
         self.connectionStore = connectionStore
         self.credentialStore = credentialStore
-        // Agent commands post on every input, so the tab changes only when its control state or agent does.
+        // Agent commands post on every input, so the tab changes only when its control state, holder or agent does.
         NotificationCenter.default.addObserver(forName: SessionViewController.controlDidChange, object: nil, queue: nil) {
             [weak self] notification in
             let session = notification.object as? SessionViewController
             MainActor.assumeIsolated {
                 guard let self, let session, let tab = self.tabs.first(where: { $0.id == session.connection.id }),
                     tab.control != session.control.state || tab.agentName != session.agentName
+                        || tab.controlOwner != session.control.owner?.id
                 else { return }
                 self.update(tab.id) {
                     $0.control = session.control.state
                     $0.agentName = session.agentName
+                    $0.controlOwner = session.control.owner?.id
                 }
             }
         }
