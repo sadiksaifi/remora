@@ -21,8 +21,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var shownAgent = ""
     /// How far the name shows, from 0 (icon only) to 1.
     private var reveal: CGFloat = 0
+    private var revealTarget: CGFloat = 0
     private var revealTask: Task<Void, Never>?
     private var deadlineTask: Task<Void, Never>?
+    private var scheduledDeadline: ContinuousClock.Instant?
+    /// The menu bar turns light or dark with the wallpaper, and the purple follows it.
+    private var appearanceObservation: NSKeyValueObservation?
 
     init(
         sessionTabs: SessionTabs,
@@ -40,6 +44,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         self.onShowSettings = onShowSettings
         super.init()
         observeTabs()
+        appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.updateIcon() }
+        }
         updater.onUpdateWaitingChange = { [weak self] in self?.updateIcon() }
         let menu = NSMenu()
         menu.delegate = self
@@ -101,29 +108,44 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeTabs() }
         }
-        badge.update(tabs.map { .init(id: $0.id, control: $0.control, agent: $0.agentName) }, at: .now)
+        badge.update(tabs.map { .init(id: $0.id, control: $0.control, owner: $0.controlOwner, agent: $0.agentName) }, at: .now)
         badgeDidChange()
     }
 
     /// Wakes when the name's time is up, and slides the name in or out to match the badge.
+    /// Tab changes that leave the badge as it was keep the running timer and animation.
     private func badgeDidChange() {
-        deadlineTask?.cancel()
-        if let deadline = badge.deadline {
-            deadlineTask = Task { [weak self] in
-                try? await Task.sleep(until: deadline)
-                guard !Task.isCancelled, let self else { return }
-                badge.advance(to: .now)
-                badgeDidChange()
+        if badge.deadline != scheduledDeadline {
+            scheduledDeadline = badge.deadline
+            deadlineTask?.cancel()
+            if let deadline = badge.deadline {
+                deadlineTask = Task { [weak self] in
+                    try? await Task.sleep(until: deadline)
+                    guard !Task.isCancelled, let self else { return }
+                    badge.advance(to: .now)
+                    badgeDidChange()
+                }
             }
         }
         if let agent = badge.announcedAgent { shownAgent = agent }
-        if !badge.isTinted { reveal = 0 }
-        animateReveal(to: badge.announcedAgent == nil ? 0 : 1)
+        let target: CGFloat = badge.announcedAgent == nil ? 0 : 1
+        if !badge.isTinted {
+            revealTask?.cancel()
+            revealTask = nil
+            reveal = 0
+            revealTarget = 0
+        } else if target != revealTarget {
+            revealTarget = target
+            return animateReveal(to: target)
+        }
+        // A running animation draws the new name or tint on its next frame.
+        if revealTask == nil { updateIcon() }
     }
 
     /// Grows or shrinks the pill over a quarter second. Reduce Motion shows or hides the name at once.
     private func animateReveal(to target: CGFloat) {
         revealTask?.cancel()
+        revealTask = nil
         guard reveal != target, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             reveal = target
             updateIcon()
@@ -137,7 +159,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
                 // Ease out, so the pill settles into its size.
                 reveal = from + (target - from) * (1 - pow(1 - progress, 3))
                 updateIcon()
-                if progress >= 1 { return }
+                if progress >= 1 {
+                    revealTask = nil
+                    return
+                }
                 try? await Task.sleep(for: .milliseconds(16))
             }
         }
@@ -158,18 +183,31 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     /// The purple of the system's screen capture indicator, because an agent that watches and drives a screen shares it.
-    /// The menu bar lightens what it draws, so this value shows as the indicator's #7B7AEE.
-    private static let screenSharingPurple = NSColor(srgbRed: 0x63 / 255, green: 0x62 / 255, blue: 0xF0 / 255, alpha: 1)
+    /// The menu bar lightens what it draws, so these values show as the indicator's #7B7AEE on a dark menu bar
+    /// and #6B69D0 on a light one.
+    private static let screenSharingPurple = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua, .vibrantLight, .vibrantDark]).map { [.darkAqua, .vibrantDark].contains($0) } ?? true
+            ? NSColor(srgbRed: 0x63 / 255, green: 0x62 / 255, blue: 0xF0 / 255, alpha: 1)
+            : NSColor(srgbRed: 0x53 / 255, green: 0x51 / 255, blue: 0xCD / 255, alpha: 1)
+    }
+
+    private static let maxNameWidth: CGFloat = 120
 
     /// The bar icon in white on a purple rounded rectangle, with the agent's name after it as far as `reveal` shows it.
     private static func agentPill(icon: NSImage, agent: String, reveal: CGFloat) -> NSImage {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byTruncatingTail
         let name = NSAttributedString(
             string: agent,
-            attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(reveal)])
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.white.withAlphaComponent(reveal),
+                .paragraphStyle: paragraph,
+            ])
         let padding: CGFloat = 5
         let gap: CGFloat = 4
         let height: CGFloat = 20
-        let nameWidth = ceil(name.size().width)
+        // A long client name ends in an ellipsis, so the pill keeps its place in a full menu bar.
+        let nameWidth = min(ceil(name.size().width), maxNameWidth)
         let width = ceil(padding * 2 + icon.size.width + (gap + nameWidth) * reveal)
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { bounds in
             let pill = NSBezierPath(roundedRect: bounds, xRadius: 6, yRadius: 6)
@@ -186,8 +224,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             }
             white.draw(in: iconRect)
             if reveal > 0 {
-                let nameSize = name.size()
-                name.draw(at: CGPoint(x: iconRect.maxX + gap, y: (height - nameSize.height) / 2))
+                let nameHeight = ceil(name.size().height)
+                name.draw(in: NSRect(x: iconRect.maxX + gap, y: (height - nameHeight) / 2, width: nameWidth, height: nameHeight))
             }
             return true
         }
