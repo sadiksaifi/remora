@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connect to a Mac: Remora setup guide</title>
+    <meta name="description" content="Turn on Screen Sharing on a Mac and connect to it from another Mac with Remora.">
+    <link rel="canonical" href="https://remora.peblon.com/guides/mac">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Remora">
+    <meta property="og:url" content="https://remora.peblon.com/guides/mac">
+    <meta property="og:title" content="Connect to a Mac: Remora setup guide">
+    <meta property="og:description" content="Turn on Screen Sharing on a Mac and connect to it from another Mac with Remora.">
+    <meta property="og:image" content="https://remora.peblon.com/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://remora.peblon.com/x.jpg">
+
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="bar">
+        <div class="bar-inner">
+            <a class="bar-name" href="/">Remora</a>
+            <nav id="menu" aria-label="Site">
+                <a href="/#features">Features</a>
+                <a href="/#agents">AI agents</a>
+                <a href="/guides/" aria-current="page">Guides</a>
+                <a href="/#questions">Questions</a>
+                <a class="menu-only" href="/download">Download</a>
+            </nav>
+            <a class="button button-small" href="/download">Download</a>
+            <button class="bar-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+                <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+                    <line x1="2" y1="5.5" x2="16" y2="5.5"/>
+                    <line x1="2" y1="12.5" x2="16" y2="12.5"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="main">
+        <article class="guide">
+            <a class="crumb" href="/guides/">Setup guides</a>
+            <h1>Connect to a Mac</h1>
+            <p class="lede">Remora connects to a Mac through Apple Screen Sharing, the encrypted connection built into macOS. Nothing needs installing on the Mac.</p>
+            <h2>On the Mac you connect to.</h2>
+            <ol class="steps">
+                <li><div>Open <span class="path">System Settings › General › Sharing</span> and turn on Screen Sharing.<p>Remote Management works too. Turn on one of the two.</p></div></li>
+                <li><div>Choose the info button next to Screen Sharing. Under “Allow access for”, choose All users, or add the accounts that may connect.<p>Leave “VNC viewers may control screen with password” off. Remora signs in with a Mac account, which is encrypted, and doesn't need it.</p></div></li>
+                <li><div>Note the Mac's address. The bottom of the Sharing pane shows its local hostname, such as <code>Studio.local</code>.</div></li>
+                <li><div>If nobody uses the Mac in person, keep it awake. In the Energy or Battery settings, prevent automatic sleeping when the display is off, and turn on waking for network access.</div></li>
+            </ol>
+            <h2>In Remora.</h2>
+            <ol class="steps">
+                <li><div>Choose <span class="path">File › New Connection</span>.</div></li>
+                <li><div>Choose VNC and enter the Mac's address as Host. Remora checks the address, and when it finds a Mac, it sets Mode to Apple Screen Sharing.</div></li>
+                <li><div>Enter the username and password of an account on that Mac.</div></li>
+                <li><div>Choose Connect.</div></li>
+            </ol>
+            <h2>Good to know.</h2>
+            <ul class="notes">
+                <li>If someone is signed in on the Mac, you see and control their screen. If nobody is, you see the login window and can sign in.</li>
+                <li>The remote desktop keeps the Mac's own resolution, because Screen Sharing doesn't let Remora change it. To fit it to the window or show it pixel for pixel, use <span class="path">View › Zoom to Fit</span> or <span class="path">View › Actual Size</span>.</li>
+                <li>After a wrong password, macOS waits a little longer before each new attempt.</li>
+                <li>If it doesn't connect, read <a href="/guides/#before">Before you start</a> on the guides page. It covers your network, the Local Network permission on your Mac, and sleep.</li>
+            </ul>
+            <p class="other-guides">More guides: <a href="/guides/windows">Windows</a> <a href="/guides/gnome">Linux with GNOME</a> <a href="/guides/kde">Linux with KDE Plasma</a> <a href="/guides/vnc">Other VNC servers</a></p>
+        </article>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <nav aria-label="Project">
+                <a href="https://github.com/sadiksaifi/remora">Source code</a>
+                <a href="https://github.com/sadiksaifi/remora/releases">Release notes</a>
+                <a href="https://github.com/sadiksaifi/remora/issues">Report a problem</a>
+            </nav>
+            <p>Remora is open source under the <a href="https://github.com/sadiksaifi/remora/blob/main/LICENSE">GNU GPL v3</a>. Mac and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+            <p>A <a href="https://peblon.com">Peblon</a> product.</p>
+        </div>
+    </footer>
+
+    <script src="/menu.js"></script>
+</body>
+</html>

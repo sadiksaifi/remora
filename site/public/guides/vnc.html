@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connect to a VNC server: Remora setup guide</title>
+    <meta name="description" content="Set up a VNC server on Linux or another system so Remora can connect to it securely.">
+    <link rel="canonical" href="https://remora.peblon.com/guides/vnc">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Remora">
+    <meta property="og:url" content="https://remora.peblon.com/guides/vnc">
+    <meta property="og:title" content="Connect to a VNC server: Remora setup guide">
+    <meta property="og:description" content="Set up a VNC server on Linux or another system so Remora can connect to it securely.">
+    <meta property="og:image" content="https://remora.peblon.com/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://remora.peblon.com/x.jpg">
+
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="bar">
+        <div class="bar-inner">
+            <a class="bar-name" href="/">Remora</a>
+            <nav id="menu" aria-label="Site">
+                <a href="/#features">Features</a>
+                <a href="/#agents">AI agents</a>
+                <a href="/guides/" aria-current="page">Guides</a>
+                <a href="/#questions">Questions</a>
+                <a class="menu-only" href="/download">Download</a>
+            </nav>
+            <a class="button button-small" href="/download">Download</a>
+            <button class="bar-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+                <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+                    <line x1="2" y1="5.5" x2="16" y2="5.5"/>
+                    <line x1="2" y1="12.5" x2="16" y2="12.5"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="main">
+        <article class="guide">
+            <a class="crumb" href="/guides/">Setup guides</a>
+            <h1>Connect to a VNC server</h1>
+            <p class="lede">Remora connects to standard VNC servers. Use this guide for Linux desktops without GNOME or KDE Plasma, and other systems that run VNC. For a Mac, follow the <a href="/guides/mac">Mac guide</a>.</p>
+            <h2>Pick a server.</h2>
+            <ul class="notes">
+                <li><strong>wayvnc</strong> shares Wayland desktops built on wlroots, such as Sway and labwc.</li>
+                <li><strong>TigerVNC</strong> shares an X11 desktop with <code>x0vncserver</code>, or runs desktops of its own with <code>vncserver</code>.</li>
+                <li><strong>x11vnc</strong> shares an X11 desktop, with a password only.</li>
+            </ul>
+            <h2>Keep it private.</h2>
+            <p>VNC servers offer different kinds of security, and Remora supports these:</p>
+            <ul class="notes">
+                <li><strong>VeNCrypt with a certificate and a username and password</strong> (X509Plain). Encrypted. Use this when the server offers it.</li>
+                <li><strong>VeNCrypt with a certificate and a VNC password</strong> (X509VNC). Encrypted.</li>
+                <li><strong>VNC password.</strong> The password is protected, but the desktop and everything you type cross the network unencrypted.</li>
+                <li><strong>None.</strong> Anyone who reaches the port gets the desktop.</li>
+            </ul>
+            <p>Remora doesn't support RSA-AES security (RA2) or TLS without a certificate. A server that offers only those can't be reached.</p>
+            <p>With a VNC password or none, reach the server only through a private network such as Tailscale, or an SSH tunnel.</p>
+            <h2>Set up wayvnc.</h2>
+            <ol class="steps">
+                <li><div>Make a certificate for the server:<pre><code>openssl req -x509 -nodes -newkey rsa:2048 -days 3650 -subj /CN=$(hostname) \
+  -keyout ~/.config/wayvnc/key.pem -out ~/.config/wayvnc/cert.pem</code></pre></div></li>
+                <li><div>Write <code>~/.config/wayvnc/config</code>:<pre><code>address=0.0.0.0
+enable_auth=true
+username=remora
+password=&lt;a long password&gt;
+certificate_file=/home/you/.config/wayvnc/cert.pem
+private_key_file=/home/you/.config/wayvnc/key.pem</code></pre><p>wayvnc then offers VeNCrypt with a username and password.</p></div></li>
+                <li><div>Start <code>wayvnc</code> inside your desktop session. It listens on port 5900.</div></li>
+            </ol>
+            <h2>In Remora.</h2>
+            <ol class="steps">
+                <li><div>Choose <span class="path">File › New Connection</span>.</div></li>
+                <li><div>Choose VNC, enter the computer's hostname or IP address as Host, and keep Mode at Standard. Leave Port empty for 5900. TigerVNC desktops count up from it, so display <code>:1</code> uses 5901.</div></li>
+                <li><div>Enter the username and password. A server that asks only for a password needs no username.</div></li>
+                <li><div>Choose Connect.<p>With a certificate, Remora asks you to trust the computer's certificate the first time, because the computer made its own. Check that it belongs to the computer you expect, then choose Connect. Remora remembers it and warns you if it ever changes.</p></div></li>
+            </ol>
+            <h2>Use an SSH tunnel.</h2>
+            <p>If you can sign in to the computer with SSH, a tunnel encrypts any VNC server, and the server needn't listen on the network at all. Run this on your Mac and leave it open:</p>
+            <pre><code>ssh -N -L 5901:localhost:5900 you@computer</code></pre>
+            <p>Then connect Remora to <code>localhost</code> on port 5901.</p>
+            <h2>Good to know.</h2>
+            <ul class="notes">
+                <li>Remora changes the size of the remote desktop only when the server allows it. Many VNC servers keep their own size.</li>
+                <li>If it doesn't connect, read <a href="/guides/#before">Before you start</a> on the guides page. It covers your network, the Local Network permission on your Mac, and sleep.</li>
+            </ul>
+            <p class="other-guides">More guides: <a href="/guides/windows">Windows</a> <a href="/guides/mac">Mac</a> <a href="/guides/gnome">Linux with GNOME</a> <a href="/guides/kde">Linux with KDE Plasma</a></p>
+        </article>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <nav aria-label="Project">
+                <a href="https://github.com/sadiksaifi/remora">Source code</a>
+                <a href="https://github.com/sadiksaifi/remora/releases">Release notes</a>
+                <a href="https://github.com/sadiksaifi/remora/issues">Report a problem</a>
+            </nav>
+            <p>Remora is open source under the <a href="https://github.com/sadiksaifi/remora/blob/main/LICENSE">GNU GPL v3</a>. Mac and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+            <p>A <a href="https://peblon.com">Peblon</a> product.</p>
+        </div>
+    </footer>
+
+    <script src="/menu.js"></script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connect to Linux with GNOME: Remora setup guide</title>
+    <meta name="description" content="Turn on GNOME Remote Desktop on a Linux computer and connect to it from your Mac with Remora.">
+    <link rel="canonical" href="https://remora.peblon.com/guides/gnome">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Remora">
+    <meta property="og:url" content="https://remora.peblon.com/guides/gnome">
+    <meta property="og:title" content="Connect to Linux with GNOME: Remora setup guide">
+    <meta property="og:description" content="Turn on GNOME Remote Desktop on a Linux computer and connect to it from your Mac with Remora.">
+    <meta property="og:image" content="https://remora.peblon.com/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://remora.peblon.com/x.jpg">
+
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="bar">
+        <div class="bar-inner">
+            <a class="bar-name" href="/">Remora</a>
+            <nav id="menu" aria-label="Site">
+                <a href="/#features">Features</a>
+                <a href="/#agents">AI agents</a>
+                <a href="/guides/" aria-current="page">Guides</a>
+                <a href="/#questions">Questions</a>
+                <a class="menu-only" href="/download">Download</a>
+            </nav>
+            <a class="button button-small" href="/download">Download</a>
+            <button class="bar-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+                <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+                    <line x1="2" y1="5.5" x2="16" y2="5.5"/>
+                    <line x1="2" y1="12.5" x2="16" y2="12.5"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="main">
+        <article class="guide">
+            <a class="crumb" href="/guides/">Setup guides</a>
+            <h1>Connect to Linux with GNOME</h1>
+            <p class="lede">GNOME has an RDP server built in, GNOME Remote Desktop. It comes with Ubuntu, Fedora, Debian and other distributions that use GNOME.</p>
+            <h2>Choose how to share.</h2>
+            <ul class="notes">
+                <li><strong>Remote Login</strong> starts a desktop of its own. Use it for a computer nobody sits at, or one that sits at the login screen. It needs GNOME 46 or newer, as in Ubuntu 24.04, Fedora 40 and Debian 13.</li>
+                <li><strong>Desktop Sharing</strong> shows the desktop of the person signed in at the computer, so you both see the same screen.</li>
+            </ul>
+            <h2>Remote Login.</h2>
+            <ol class="steps">
+                <li><div>Open <span class="path">Settings › System › Remote Desktop</span> and choose Remote Login.</div></li>
+                <li><div>Choose Unlock, enter an administrator's password, and turn on Remote Login.</div></li>
+                <li><div>Under Login Details, set a username and password. They are only for remote desktop, apart from your Linux account.</div></li>
+                <li><div>Note the hostname and port shown on the page.</div></li>
+            </ol>
+            <h2>Desktop Sharing.</h2>
+            <ol class="steps">
+                <li><div>Open <span class="path">Settings › System › Remote Desktop</span> and choose Desktop Sharing.</div></li>
+                <li><div>Turn on Desktop Sharing, then Remote Control so you can use the mouse and keyboard.</div></li>
+                <li><div>Under Login Details, set a username and password. They are only for remote desktop, apart from your Linux account.</div></li>
+                <li><div>Note the hostname and port shown on the page. The port is 3390 when Remote Login is on too.</div></li>
+            </ol>
+            <p>GNOME 42 to 45 offers Desktop Sharing only, in <span class="path">Settings › Sharing › Remote Desktop</span>.</p>
+            <h2>In Remora.</h2>
+            <ol class="steps">
+                <li><div>Choose <span class="path">File › New Connection</span>.</div></li>
+                <li><div>Choose RDP and enter the hostname or IP address as Host. Enter the Port if the page shows one other than 3389.</div></li>
+                <li><div>Enter the username and password from Login Details.</div></li>
+                <li><div>Choose Connect.<p>Remora asks you to trust the computer's certificate the first time, because the computer made its own. Check that it belongs to the computer you expect, then choose Connect. Remora remembers it and warns you if it ever changes.</p></div></li>
+                <li><div>With Remote Login, the GNOME login screen appears. Sign in with your Linux account.</div></li>
+            </ol>
+            <h2>Good to know.</h2>
+            <ul class="notes">
+                <li>Desktop Sharing works only while someone is signed in at the computer. With automatic login, GNOME's keyring can stay locked after a restart, and sharing doesn't start. Use Remote Login for a computer nobody sits at.</li>
+                <li>If a firewall runs on the computer, allow port 3389. On Fedora, run <code>sudo firewall-cmd --permanent --add-service=rdp</code>, then <code>sudo firewall-cmd --reload</code>. With ufw, run <code>sudo ufw allow 3389/tcp</code>.</li>
+                <li>If it doesn't connect, read <a href="/guides/#before">Before you start</a> on the guides page. It covers your network, the Local Network permission on your Mac, and sleep.</li>
+            </ul>
+            <p class="other-guides">More guides: <a href="/guides/windows">Windows</a> <a href="/guides/mac">Mac</a> <a href="/guides/kde">Linux with KDE Plasma</a> <a href="/guides/vnc">Other VNC servers</a></p>
+        </article>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <nav aria-label="Project">
+                <a href="https://github.com/sadiksaifi/remora">Source code</a>
+                <a href="https://github.com/sadiksaifi/remora/releases">Release notes</a>
+                <a href="https://github.com/sadiksaifi/remora/issues">Report a problem</a>
+            </nav>
+            <p>Remora is open source under the <a href="https://github.com/sadiksaifi/remora/blob/main/LICENSE">GNU GPL v3</a>. Mac and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+            <p>A <a href="https://peblon.com">Peblon</a> product.</p>
+        </div>
+    </footer>
+
+    <script src="/menu.js"></script>
+</body>
+</html>
