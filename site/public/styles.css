@@ -580,6 +580,163 @@ details[open] summary::after {
     color: var(--text-2);
 }
 
+/* Guides: a list of setup guides, then one page per kind of computer. */
+
+.guide {
+    padding-block: clamp(3rem, 7vw, 5.5rem) clamp(4rem, 10vw, 7.5rem);
+    padding-inline: max(var(--gutter), calc((100% - var(--content)) / 2));
+}
+
+.guide > * {
+    max-width: 44rem;
+}
+
+.guide-wide > * {
+    max-width: none;
+}
+
+.crumb {
+    display: inline-block;
+    margin-bottom: 1rem;
+    font-size: 0.875rem;
+}
+
+.guide h1 {
+    max-width: 14em;
+    margin: 0;
+    font-size: clamp(2.5rem, 6vw, 4rem);
+    line-height: 1.07;
+    letter-spacing: -0.01em;
+}
+
+.lede {
+    margin-top: 1rem;
+    color: var(--text-2);
+    font-size: clamp(1.1875rem, 2.1vw, 1.5rem);
+    line-height: 1.33;
+}
+
+.guide h2 {
+    margin-top: clamp(3rem, 6vw, 4.5rem);
+    font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+    line-height: 1.1;
+}
+
+.guide h2 + p,
+.guide h2 + .steps,
+.guide h2 + .notes {
+    margin-top: 1.25rem;
+}
+
+.guide p + p,
+.guide p + .steps,
+.guide .steps + p,
+.guide p + .notes {
+    margin-top: 1rem;
+}
+
+.guide .steps {
+    max-width: 44rem;
+}
+
+.guide .steps li p {
+    margin-top: 0.5rem;
+}
+
+.guide .steps p,
+.guide .notes {
+    color: var(--text-2);
+}
+
+.notes {
+    margin: 0;
+    padding-left: 1.25rem;
+}
+
+.notes li + li {
+    margin-top: 0.6rem;
+}
+
+.notes li::marker {
+    color: var(--text-3);
+}
+
+.notes a,
+.steps a {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+}
+
+code {
+    padding: 0.1em 0.35em;
+    border-radius: 0.35em;
+    background: var(--tile);
+    font: 0.88em/1.4 ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+pre {
+    overflow-x: auto;
+    margin-top: 1rem;
+    padding: 1rem 1.25rem;
+    border-radius: 0.875rem;
+    background: var(--tile);
+}
+
+pre code {
+    padding: 0;
+    background: none;
+}
+
+/* The menus and settings to open, written as a path. */
+.path {
+    font-weight: 600;
+    color: var(--text);
+}
+
+.guide-list {
+    margin-top: clamp(2.5rem, 5vw, 3.5rem);
+}
+
+.guide-list .tile {
+    color: var(--text);
+    transition: background-color 0.2s var(--ease);
+}
+
+.guide-list .tile:hover {
+    background: light-dark(#ececf0, #1d1d1f);
+    text-decoration: none;
+}
+
+.guide-list .tile p:last-child {
+    margin-top: auto;
+    padding-top: 1.5rem;
+    color: var(--link);
+}
+
+.protocol {
+    color: var(--text-3);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.tile .protocol {
+    margin: 0 0 0.5rem;
+}
+
+.other-guides {
+    margin-top: clamp(3rem, 6vw, 4.5rem);
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--hairline);
+    color: var(--text-2);
+    font-size: 0.9375rem;
+}
+
+.other-guides a {
+    margin-right: 1.25rem;
+}
+
 /* Wider windows */
 
 @media (min-width: 46rem) {
@@ -675,6 +832,10 @@ details[open] summary::after {
 
     .bar.open nav a:nth-child(4) {
         transition-delay: 0.09s;
+    }
+
+    .bar.open nav a:nth-child(5) {
+        transition-delay: 0.12s;
     }
 
     /* On a phone the window is as wide as the text above it. */

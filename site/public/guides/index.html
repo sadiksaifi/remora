@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Setup guides: Remora</title>
+    <meta name="description" content="Step-by-step guides to get Windows, Mac and Linux computers ready for Remora over RDP and VNC.">
+    <link rel="canonical" href="https://remora.peblon.com/guides/">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Remora">
+    <meta property="og:url" content="https://remora.peblon.com/guides/">
+    <meta property="og:title" content="Setup guides: Remora">
+    <meta property="og:description" content="Step-by-step guides to get Windows, Mac and Linux computers ready for Remora over RDP and VNC.">
+    <meta property="og:image" content="https://remora.peblon.com/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://remora.peblon.com/x.jpg">
+
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="bar">
+        <div class="bar-inner">
+            <a class="bar-name" href="/">Remora</a>
+            <nav id="menu" aria-label="Site">
+                <a href="/#features">Features</a>
+                <a href="/#agents">AI agents</a>
+                <a href="/guides/" aria-current="page">Guides</a>
+                <a href="/#questions">Questions</a>
+                <a class="menu-only" href="/download">Download</a>
+            </nav>
+            <a class="button button-small" href="/download">Download</a>
+            <button class="bar-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+                <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+                    <line x1="2" y1="5.5" x2="16" y2="5.5"/>
+                    <line x1="2" y1="12.5" x2="16" y2="12.5"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="main">
+        <section class="guide guide-wide">
+            <h1>Setup guides.</h1>
+            <p class="lede">Get a computer ready for Remora. Each guide covers the settings on that computer and the connection in Remora.</p>
+            <div class="tiles guide-list">
+                <a class="tile" href="/guides/windows">
+                    <p class="protocol">RDP</p>
+                    <h3>Windows</h3>
+                    <p>Turn on Remote Desktop on Windows Pro, Enterprise or Education.</p>
+                    <p>Read the guide ›</p>
+                </a>
+                <a class="tile" href="/guides/mac">
+                    <p class="protocol">Apple Screen Sharing</p>
+                    <h3>Mac</h3>
+                    <p>Turn on Screen Sharing and sign in with an account on that Mac.</p>
+                    <p>Read the guide ›</p>
+                </a>
+                <a class="tile" href="/guides/gnome">
+                    <p class="protocol">RDP</p>
+                    <h3>Linux with GNOME</h3>
+                    <p>Turn on Remote Desktop in GNOME Settings, with or without someone signed in.</p>
+                    <p>Read the guide ›</p>
+                </a>
+                <a class="tile" href="/guides/kde">
+                    <p class="protocol">RDP</p>
+                    <h3>Linux with KDE Plasma</h3>
+                    <p>Turn on the Remote Desktop server in Plasma's System Settings.</p>
+                    <p>Read the guide ›</p>
+                </a>
+                <a class="tile" href="/guides/vnc">
+                    <p class="protocol">VNC</p>
+                    <h3>Other VNC servers</h3>
+                    <p>Run a VNC server such as wayvnc or TigerVNC on Linux and other systems.</p>
+                    <p>Read the guide ›</p>
+                </a>
+            </div>
+        </section>
+
+        <section class="guide" id="before">
+            <h2>Before you start.</h2>
+            <ul class="notes">
+                <li>Your Mac and the remote computer have to reach each other. On the same home or office network this usually just works. Across networks, put both on a private network such as <a href="https://tailscale.com">Tailscale</a> and use the address it gives. Don't open remote desktop ports to the internet.</li>
+                <li>The first time Remora connects to a computer on your network, macOS asks whether Remora may find devices on your local network. Choose Allow. If you chose Don't Allow, turn Remora on in <span class="path">System Settings › Privacy &amp; Security › Local Network</span>.</li>
+                <li>Remora reaches a computer only while it's awake. On a computer nobody sits at, turn off sleep, or turn on waking for network access.</li>
+                <li>Once a connection works in Remora, your AI agent can use it too. <a href="/#agents">Set up the command-line tool</a> once, then ask your agent by the connection's name.</li>
+            </ul>
+        </section>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <nav aria-label="Project">
+                <a href="https://github.com/sadiksaifi/remora">Source code</a>
+                <a href="https://github.com/sadiksaifi/remora/releases">Release notes</a>
+                <a href="https://github.com/sadiksaifi/remora/issues">Report a problem</a>
+            </nav>
+            <p>Remora is open source under the <a href="https://github.com/sadiksaifi/remora/blob/main/LICENSE">GNU GPL v3</a>. Mac and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+            <p>A <a href="https://peblon.com">Peblon</a> product.</p>
+        </div>
+    </footer>
+
+    <script src="/menu.js"></script>
+</body>
+</html>

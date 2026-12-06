@@ -103,6 +103,7 @@
             <nav id="menu" aria-label="Page">
                 <a href="#features">Features</a>
                 <a href="#agents">AI agents</a>
+                <a href="/guides/">Guides</a>
                 <a href="#questions">Questions</a>
                 <a class="menu-only" href="/download">Download</a>
             </nav>
@@ -208,15 +209,15 @@
                 </details>
                 <details>
                     <summary>Can I connect to a Windows PC from my Mac?</summary>
-                    <p>Yes. Remora connects to Windows over RDP, the protocol behind Windows Remote Desktop. Turn on Remote Desktop on the PC, then add its address in Remora. The PC needs Windows Pro, Enterprise or Education. Windows Home cannot accept Remote Desktop connections.</p>
+                    <p>Yes. Remora connects to Windows over RDP, the protocol behind Windows Remote Desktop. Turn on Remote Desktop on the PC, then add its address in Remora. The PC needs Windows Pro, Enterprise or Education. Windows Home cannot accept Remote Desktop connections. The <a href="/guides/windows">Windows setup guide</a> has each step.</p>
                 </details>
                 <details>
                     <summary>Can I connect to Linux?</summary>
-                    <p>Yes. Remora connects to Linux desktops that serve RDP, such as GNOME Remote Desktop, and to VNC servers.</p>
+                    <p>Yes. Remora connects to Linux desktops that serve RDP, such as GNOME Remote Desktop, and to VNC servers. The <a href="/guides/">setup guides</a> cover each one.</p>
                 </details>
                 <details>
                     <summary>Can I connect to another Mac?</summary>
-                    <p>Yes. Turn on Screen Sharing on the other Mac and add it as a VNC connection. When Remora detects a Mac, it switches to Apple Screen Sharing, which is encrypted.</p>
+                    <p>Yes. Turn on Screen Sharing on the other Mac and add it as a VNC connection. When Remora detects a Mac, it switches to Apple Screen Sharing, which is encrypted. The <a href="/guides/mac">Mac setup guide</a> has each step.</p>
                 </details>
                 <details>
                     <summary>Which AI agents can use Remora?</summary>
@@ -263,26 +264,7 @@
             button.onclick = () => (video.paused ? video.play() : video.pause());
             video.onplay = video.onpause = () => button.setAttribute("aria-pressed", video.paused);
         }
-
-        // On a narrow window the bar's links move into a menu that covers the page. Without this script,
-        // the bar keeps its Download button instead.
-        const bar = document.querySelector(".bar");
-        const menuButton = bar.querySelector(".bar-menu");
-        const setMenu = (open) => {
-            bar.classList.toggle("open", open);
-            menuButton.setAttribute("aria-expanded", open);
-            // While the menu is open, Tab moves only between the bar and the menu.
-            for (const region of document.querySelectorAll(".skip, main, footer")) region.inert = open;
-        };
-        bar.classList.add("has-menu");
-        menuButton.onclick = () => setMenu(!bar.classList.contains("open"));
-        bar.querySelector("nav").onclick = (event) => event.target.closest("a") && setMenu(false);
-        addEventListener("keydown", (event) => {
-            if (event.key !== "Escape" || !bar.classList.contains("open")) return;
-            setMenu(false);
-            menuButton.focus();
-        });
-        matchMedia("(max-width: 46rem)").onchange = () => setMenu(false);
     </script>
+    <script src="/menu.js"></script>
 </body>
 </html>

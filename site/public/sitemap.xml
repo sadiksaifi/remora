@@ -3,4 +3,22 @@
   <url>
     <loc>https://remora.peblon.com/</loc>
   </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/</loc>
+  </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/windows</loc>
+  </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/mac</loc>
+  </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/gnome</loc>
+  </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/kde</loc>
+  </url>
+  <url>
+    <loc>https://remora.peblon.com/guides/vnc</loc>
+  </url>
 </urlset>

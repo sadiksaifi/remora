@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Connect to Linux with KDE Plasma: Remora setup guide</title>
+    <meta name="description" content="Turn on the Plasma Remote Desktop server, KRdp, and connect to it from your Mac with Remora.">
+    <link rel="canonical" href="https://remora.peblon.com/guides/kde">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+
+    <meta property="og:type" content="article">
+    <meta property="og:site_name" content="Remora">
+    <meta property="og:url" content="https://remora.peblon.com/guides/kde">
+    <meta property="og:title" content="Connect to Linux with KDE Plasma: Remora setup guide">
+    <meta property="og:description" content="Turn on the Plasma Remote Desktop server, KRdp, and connect to it from your Mac with Remora.">
+    <meta property="og:image" content="https://remora.peblon.com/og.jpg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:image" content="https://remora.peblon.com/x.jpg">
+
+    <link rel="icon" type="image/png" href="/icon.png">
+    <link rel="apple-touch-icon" href="/icon.png">
+    <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+    <a class="skip" href="#main">Skip to content</a>
+
+    <header class="bar">
+        <div class="bar-inner">
+            <a class="bar-name" href="/">Remora</a>
+            <nav id="menu" aria-label="Site">
+                <a href="/#features">Features</a>
+                <a href="/#agents">AI agents</a>
+                <a href="/guides/" aria-current="page">Guides</a>
+                <a href="/#questions">Questions</a>
+                <a class="menu-only" href="/download">Download</a>
+            </nav>
+            <a class="button button-small" href="/download">Download</a>
+            <button class="bar-menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="menu">
+                <svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true">
+                    <line x1="2" y1="5.5" x2="16" y2="5.5"/>
+                    <line x1="2" y1="12.5" x2="16" y2="12.5"/>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <main id="main">
+        <article class="guide">
+            <a class="crumb" href="/guides/">Setup guides</a>
+            <h1>Connect to Linux with KDE Plasma</h1>
+            <p class="lede">KDE Plasma 6.1 and newer include an RDP server, KRdp, that you turn on in System Settings.</p>
+            <h2>What you need.</h2>
+            <ul class="notes">
+                <li>Plasma 6.1 or newer in a Wayland session. KRdp doesn't share X11 sessions.</li>
+                <li>The KRdp package. Some distributions install it with Plasma. Others offer it as <code>krdp</code>.</li>
+                <li>Someone signed in at the computer. KRdp shares the desktop of the person signed in, and can't show the login screen.</li>
+            </ul>
+            <h2>On the computer.</h2>
+            <ol class="steps">
+                <li><div>Open System Settings and search for Remote Desktop.</div></li>
+                <li><div>Turn on the server, and have it start automatically so it comes back after you sign in again.</div></li>
+                <li><div>Add a user with a username and password. They are only for remote desktop, apart from your Linux account.</div></li>
+                <li><div>Note the computer's hostname or IP address. The port is 3389 unless you change it.</div></li>
+            </ol>
+            <h2>In Remora.</h2>
+            <ol class="steps">
+                <li><div>Choose <span class="path">File › New Connection</span>.</div></li>
+                <li><div>Choose RDP and enter the hostname or IP address as Host.</div></li>
+                <li><div>Enter the username and password you added in System Settings.</div></li>
+                <li><div>Choose Connect.<p>Remora asks you to trust the computer's certificate the first time, because the computer made its own. Check that it belongs to the computer you expect, then choose Connect. Remora remembers it and warns you if it ever changes.</p></div></li>
+                <li><div>If Plasma asks on the computer whether to allow remote control, allow it.</div></li>
+            </ol>
+            <h2>Good to know.</h2>
+            <ul class="notes">
+                <li>KRdp is younger than GNOME's server. It doesn't send sound, the Back and Forward mouse buttons, or the Caps Lock state, and older versions don't share the clipboard.</li>
+                <li>If a firewall runs on the computer, allow port 3389. With firewalld, run <code>sudo firewall-cmd --permanent --add-service=rdp</code>, then <code>sudo firewall-cmd --reload</code>. With ufw, run <code>sudo ufw allow 3389/tcp</code>.</li>
+                <li>If something doesn't work with Plasma, <a href="https://github.com/sadiksaifi/remora/issues">report it</a> with your Plasma and KRdp versions.</li>
+                <li>If it doesn't connect, read <a href="/guides/#before">Before you start</a> on the guides page. It covers your network, the Local Network permission on your Mac, and sleep.</li>
+            </ul>
+            <p class="other-guides">More guides: <a href="/guides/windows">Windows</a> <a href="/guides/mac">Mac</a> <a href="/guides/gnome">Linux with GNOME</a> <a href="/guides/vnc">Other VNC servers</a></p>
+        </article>
+    </main>
+
+    <footer class="footer">
+        <div class="footer-inner">
+            <nav aria-label="Project">
+                <a href="https://github.com/sadiksaifi/remora">Source code</a>
+                <a href="https://github.com/sadiksaifi/remora/releases">Release notes</a>
+                <a href="https://github.com/sadiksaifi/remora/issues">Report a problem</a>
+            </nav>
+            <p>Remora is open source under the <a href="https://github.com/sadiksaifi/remora/blob/main/LICENSE">GNU GPL v3</a>. Mac and macOS are trademarks of Apple Inc. Windows is a trademark of Microsoft Corporation.</p>
+            <p>A <a href="https://peblon.com">Peblon</a> product.</p>
+        </div>
+    </footer>
+
+    <script src="/menu.js"></script>
+</body>
+</html>
