@@ -141,8 +141,9 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         }
     }
 
+    /// Shows each target's tab or window. A session that ended stays ended.
     @objc func showSessionTab(_ sender: Any?) {
-        open(targetRows(for: sender).map { rows[$0] }.filter(hasSessionTab))
+        for row in targetRows(for: sender) { sessionTabs.select(rows[row].id) }
     }
 
     @objc func disconnect(_ sender: Any?) {
