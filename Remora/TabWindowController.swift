@@ -7,7 +7,7 @@ import SwiftUI
 /// The toolbar leads with the tabs and the button that shows the connections list. Its trailing end holds the
 /// shown page's controls: search on the connections list, agent control and capture on a session, then More.
 @MainActor
-final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate,
+final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate,
     NSMenuItemValidation, NSMenuDelegate
 {
     private static let tabsItem = NSToolbarItem.Identifier("tabs")
@@ -32,20 +32,20 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     /// Holds the shown page: the connections list or one session tab.
     private let pageViewController = NSViewController()
     private var currentPage: NSViewController
-    private let tabsToolbarItem = NSToolbarItem(itemIdentifier: MainWindowController.tabsItem)
+    private let tabsToolbarItem = NSToolbarItem(itemIdentifier: TabWindowController.tabsItem)
     private let tabStrip: NSHostingView<SessionTabStrip>
     private let tabStripLayout = SessionTabStripLayout()
     private let tabStripWidth: NSLayoutConstraint
-    private let connectionsToolbarItem = NSToolbarItem(itemIdentifier: MainWindowController.connectionsItem)
+    private let connectionsToolbarItem = NSToolbarItem(itemIdentifier: TabWindowController.connectionsItem)
     private let connectionsButton = NSButton()
-    private let agentToolbarItem = NSToolbarItem(itemIdentifier: MainWindowController.agentItem)
+    private let agentToolbarItem = NSToolbarItem(itemIdentifier: TabWindowController.agentItem)
     private let agentButton = NSHostingView(rootView: AgentControlButton())
-    private let captureToolbarItem = NSToolbarItem(itemIdentifier: MainWindowController.captureItem)
+    private let captureToolbarItem = NSToolbarItem(itemIdentifier: TabWindowController.captureItem)
     /// Capture Keyboard, Take Screenshot, and Start or Stop Recording, in that order.
     private let captureControl = NSSegmentedControl()
-    private let searchToolbarItem = NSSearchToolbarItem(itemIdentifier: MainWindowController.searchItem)
+    private let searchToolbarItem = NSSearchToolbarItem(itemIdentifier: TabWindowController.searchItem)
     private let searchWidth: NSLayoutConstraint
-    private let moreToolbarItem = NSMenuToolbarItem(itemIdentifier: MainWindowController.moreItem)
+    private let moreToolbarItem = NSMenuToolbarItem(itemIdentifier: TabWindowController.moreItem)
     private var callout: NSPopover?
     /// The control state the toolbar last showed, which tells an agent's change from a change of tab.
     private var shownControl: (tab: UUID, state: SessionControl.State, agent: String)?

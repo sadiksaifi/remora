@@ -6,7 +6,7 @@ import os
 
 @main @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var mainWindowController: MainWindowController?
+    private var mainWindowController: TabWindowController?
     private let updater = AppUpdater()
     private lazy var settings = NSHostingSceneRepresentation { [updater] in Settings { SettingsView(updater: updater.sparkle) } }
     private var statusMenu: StatusMenu?
@@ -53,7 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             AppSettings.setUpdater(updater.sparkle)
             try? AppSettings.reload()
             updater.start()
-            let windowController = MainWindowController(
+            let windowController = TabWindowController(
                 connectionStore: connectionStore,
                 credentialStore: credentialStore,
                 sessionTabs: sessionTabs
@@ -300,43 +300,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         delete.keyEquivalentModifierMask = .command
         editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Find…", action: #selector(MainWindowController.startSearch(_:)), keyEquivalent: "f")
+        editMenu.addItem(withTitle: "Find…", action: #selector(TabWindowController.startSearch(_:)), keyEquivalent: "f")
 
         let viewMenu = addMenu("View", to: mainMenu)
         let fullScreen = viewMenu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullScreen.keyEquivalentModifierMask = [.command, .control]
         viewMenu.addItem(.separator())
-        for item in MainWindowController.makeZoomItems() { viewMenu.addItem(item) }
+        for item in TabWindowController.makeZoomItems() { viewMenu.addItem(item) }
         viewMenu.addItem(.separator())
         let arrows = [NSRightArrowFunctionKey, NSLeftArrowFunctionKey].map { String(UnicodeScalar(UInt16($0))!) }
-        viewMenu.addItem(withTitle: "Show Next Display", action: #selector(MainWindowController.showNextDisplay(_:)), keyEquivalent: arrows[0])
+        viewMenu.addItem(withTitle: "Show Next Display", action: #selector(TabWindowController.showNextDisplay(_:)), keyEquivalent: arrows[0])
             .keyEquivalentModifierMask = [.control, .option, .command]
-        viewMenu.addItem(withTitle: "Show Previous Display", action: #selector(MainWindowController.showPreviousDisplay(_:)), keyEquivalent: arrows[1])
+        viewMenu.addItem(withTitle: "Show Previous Display", action: #selector(TabWindowController.showPreviousDisplay(_:)), keyEquivalent: arrows[1])
             .keyEquivalentModifierMask = [.control, .option, .command]
 
         // While a connected desktop has the keyboard, only Cmd-Q, Ctrl-Cmd-F, and the
         // Ctrl-Option-Cmd shortcuts stay local. Other shortcuts here act once it is released.
         let localChord: NSEvent.ModifierFlags = [.control, .option, .command]
         let sessionMenu = addMenu("Session", to: mainMenu)
-        sessionMenu.addItem(withTitle: "Disconnect", action: #selector(MainWindowController.disconnectSession(_:)), keyEquivalent: "")
-        sessionMenu.addItem(withTitle: "Reconnect", action: #selector(MainWindowController.reconnectSession(_:)), keyEquivalent: "r")
+        sessionMenu.addItem(withTitle: "Disconnect", action: #selector(TabWindowController.disconnectSession(_:)), keyEquivalent: "")
+        sessionMenu.addItem(withTitle: "Reconnect", action: #selector(TabWindowController.reconnectSession(_:)), keyEquivalent: "r")
         sessionMenu.addItem(.separator())
-        sessionMenu.addItem(withTitle: "Send Ctrl-Alt-Delete", action: #selector(MainWindowController.sendCtrlAltDelete(_:)), keyEquivalent: "")
+        sessionMenu.addItem(withTitle: "Send Ctrl-Alt-Delete", action: #selector(TabWindowController.sendCtrlAltDelete(_:)), keyEquivalent: "")
         sessionMenu.addItem(.separator())
-        for item in MainWindowController.makeKeyboardItems() { sessionMenu.addItem(item) }
+        for item in TabWindowController.makeKeyboardItems() { sessionMenu.addItem(item) }
         sessionMenu.addItem(
             withTitle: "Release Keyboard Capture",
-            action: #selector(MainWindowController.releaseKeyboardCapture(_:)),
+            action: #selector(TabWindowController.releaseKeyboardCapture(_:)),
             keyEquivalent: "\u{1b}"
         ).keyEquivalentModifierMask = localChord
         sessionMenu.addItem(.separator())
-        for item in MainWindowController.makeCaptureItems() { sessionMenu.addItem(item) }
+        for item in TabWindowController.makeCaptureItems() { sessionMenu.addItem(item) }
         sessionMenu.addItem(.separator())
-        sessionMenu.addItem(withTitle: "Take Over", action: #selector(MainWindowController.toggleAgentControl(_:)), keyEquivalent: "")
-        sessionMenu.addItem(withTitle: "Stop Agent Control", action: #selector(MainWindowController.stopAgentControl(_:)), keyEquivalent: "")
-        sessionMenu.addItem(withTitle: "Stop All Agent Control", action: #selector(MainWindowController.stopAllAgentControl(_:)), keyEquivalent: "")
+        sessionMenu.addItem(withTitle: "Take Over", action: #selector(TabWindowController.toggleAgentControl(_:)), keyEquivalent: "")
+        sessionMenu.addItem(withTitle: "Stop Agent Control", action: #selector(TabWindowController.stopAgentControl(_:)), keyEquivalent: "")
+        sessionMenu.addItem(withTitle: "Stop All Agent Control", action: #selector(TabWindowController.stopAllAgentControl(_:)), keyEquivalent: "")
         sessionMenu.addItem(.separator())
-        sessionMenu.addItem(withTitle: "Close Tab", action: #selector(MainWindowController.closeTab(_:)), keyEquivalent: "w")
+        sessionMenu.addItem(withTitle: "Close Tab", action: #selector(TabWindowController.closeTab(_:)), keyEquivalent: "w")
             .keyEquivalentModifierMask = localChord
 
         let windowMenu = addMenu("Window", to: mainMenu)
@@ -346,9 +346,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let connections = windowMenu.addItem(withTitle: "Connections", action: #selector(showConnections(_:)), keyEquivalent: "h")
         connections.keyEquivalentModifierMask = localChord
         connections.target = self
-        windowMenu.addItem(withTitle: "Show Previous Tab", action: #selector(MainWindowController.showPreviousTab(_:)), keyEquivalent: "[")
+        windowMenu.addItem(withTitle: "Show Previous Tab", action: #selector(TabWindowController.showPreviousTab(_:)), keyEquivalent: "[")
             .keyEquivalentModifierMask = localChord
-        windowMenu.addItem(withTitle: "Show Next Tab", action: #selector(MainWindowController.showNextTab(_:)), keyEquivalent: "]")
+        windowMenu.addItem(withTitle: "Show Next Tab", action: #selector(TabWindowController.showNextTab(_:)), keyEquivalent: "]")
             .keyEquivalentModifierMask = localChord
         for item in mainWindowController?.tabMenuItems ?? [] { windowMenu.addItem(item) }
         windowMenu.addItem(.separator())
