@@ -30,6 +30,8 @@ struct SessionTabStrip: View {
     static let minimumWidth = selectedTabWidthAmongIcons + iconTabWidth + 2 * trackInset
 
     let tabs: SessionTabs
+    /// The window whose tabs the strip shows.
+    let window: SessionTabs.Window
     let layout: SessionTabStripLayout
     /// True in a narrow window, where the resting tabs leave the width to the shown tab.
     var isCompact = false
@@ -43,22 +45,24 @@ struct SessionTabStrip: View {
     @State private var clipped = ClippedEdges()
 
     var body: some View {
+        let shown = tabs.tabs(in: window)
+        let selection = tabs.selection(in: window)
         GeometryReader { proxy in
             let widths = TabWidths(
-                available: proxy.size.width - 2 * Self.trackInset, count: tabs.tabs.count,
-                hasSelection: tabs.tabs.contains { $0.id == tabs.selection }, isCompact: isCompact)
+                available: proxy.size.width - 2 * Self.trackInset, count: shown.count,
+                hasSelection: selection != nil, isCompact: isCompact)
             ScrollViewReader { scroller in
                 ScrollView(.horizontal) {
                     HStack(spacing: 0) {
-                        ForEach(Array(tabs.tabs.enumerated()), id: \.element.id) { index, tab in
-                            let isSelected = tab.id == tabs.selection
+                        ForEach(Array(shown.enumerated()), id: \.element.id) { index, tab in
+                            let isSelected = tab.id == selection
                             let width = isSelected ? widths.selected : widths.resting
                             SessionTabView(
                                 tab: tab,
                                 capture: tabs.session(for: tab.id)?.capture,
                                 isSelected: isSelected,
                                 isHovered: tab.id == hovered,
-                                showsDivider: index > 0 && !isEmphasized(index) && !isEmphasized(index - 1),
+                                showsDivider: index > 0 && !isEmphasized(tab.id) && !isEmphasized(shown[index - 1].id),
                                 width: width,
                                 onSelect: { onSelect(tab.id) },
                                 onClose: { onClose(tab.id) },
@@ -77,13 +81,12 @@ struct SessionTabStrip: View {
                             } action: {
                                 layout.frames[tab.id] = $0
                             }
-                            .onDisappear { layout.frames[tab.id] = nil }
                         }
                     }
                     .padding(Self.trackInset)
                 }
                 .scrollIndicators(.never)
-                .scrollDisabled(!scrolls(widths, in: proxy.size.width))
+                .scrollDisabled(!scrolls(widths, count: shown.count, in: proxy.size.width))
                 .onScrollGeometryChange(for: ClippedEdges.self) { geometry in
                     ClippedEdges(
                         leading: geometry.contentOffset.x > 0.5,
@@ -91,18 +94,18 @@ struct SessionTabStrip: View {
                 } action: { _, edges in
                     clipped = edges
                 }
-                .onChange(of: tabs.selection) { _, selection in
+                .onChange(of: selection) { _, selection in
                     guard let selection else { return }
                     withAnimation { scroller.scrollTo(ScrollTarget(tab: selection)) }
                 }
                 // A narrower strip may start to scroll, and the shown tab stays in view.
                 .onChange(of: proxy.size.width.rounded()) {
-                    guard let selection = tabs.selection, scrolls(widths, in: proxy.size.width) else { return }
+                    guard let selection, scrolls(widths, count: shown.count, in: proxy.size.width) else { return }
                     scroller.scrollTo(ScrollTarget(tab: selection))
                 }
             }
             // Icon-only tabs do not fill the strip, and the track ends where they end.
-            .frame(width: min(proxy.size.width, widths.total(count: tabs.tabs.count) + 2 * Self.trackInset))
+            .frame(width: min(proxy.size.width, widths.total(count: shown.count) + 2 * Self.trackInset))
             // Tabs that scroll out fade at the edge they leave by, so a cut-off tab reads as more tabs.
             .mask {
                 HStack(spacing: 0) {
@@ -120,14 +123,13 @@ struct SessionTabStrip: View {
         .accessibilityLabel("Tabs")
     }
 
-    private func scrolls(_ widths: TabWidths, in width: CGFloat) -> Bool {
-        widths.total(count: tabs.tabs.count) + 2 * Self.trackInset > width + 0.5
+    private func scrolls(_ widths: TabWidths, count: Int, in width: CGFloat) -> Bool {
+        widths.total(count: count) + 2 * Self.trackInset > width + 0.5
     }
 
     /// The shown and hovered tabs hide the dividers on both sides.
-    private func isEmphasized(_ index: Int) -> Bool {
-        let id = tabs.tabs[index].id
-        return id == tabs.selection || id == hovered
+    private func isEmphasized(_ id: UUID) -> Bool {
+        id == tabs.selection(in: window) || id == hovered
     }
 
     private struct ClippedEdges: Equatable {
@@ -137,6 +139,25 @@ struct SessionTabStrip: View {
 
     private struct ScrollTarget: Hashable {
         let tab: UUID
+    }
+}
+
+extension SessionTabStrip {
+    /// A tab as it looks while it is dragged: its icon and title on a plain pill, because glass needs a window under it.
+    static func dragImage(of tab: SessionTabs.Tab, size: CGSize, scale: CGFloat, isDark: Bool) -> NSImage {
+        let pill = HStack(spacing: 6) {
+            SessionIndicatorIcon(indicator: tab.indicator(recording: nil))
+            Text(tab.title).lineLimit(1)
+        }
+        .font(.system(size: NSFont.systemFontSize))
+        .padding(.horizontal, 12)
+        .frame(width: size.width, height: size.height)
+        .background(.background, in: Capsule())
+        .overlay { Capsule().strokeBorder(.separator) }
+        .environment(\.colorScheme, isDark ? .dark : .light)
+        let renderer = ImageRenderer(content: pill)
+        renderer.scale = scale
+        return renderer.nsImage ?? NSImage(size: size)
     }
 }
 
@@ -368,13 +389,17 @@ extension SessionIndicator {
 }
 
 /// Where each tab sits in the strip, in the hosting view's flipped coordinates. The toolbar takes
-/// secondary clicks before SwiftUI sees them, so the window controller shows the tab menu from this.
+/// secondary clicks before SwiftUI sees them, so the window controller shows the tab menu and starts a tab's
+/// drag from this.
+/// A tab's frame stays after the tab goes. Full screen moves the strip to another window, where its tabs
+/// disappear and appear again without a new frame, so a frame that left with its tab would not come back.
 @MainActor
 final class SessionTabStripLayout {
     fileprivate var frames: [UUID: CGRect] = [:]
 
-    func tab(at point: CGPoint) -> UUID? {
-        frames.first { $0.value.contains(point) }?.key
+    /// The one of the strip's tabs at the point.
+    func tab(at point: CGPoint, among tabs: [UUID]) -> UUID? {
+        tabs.first { frames[$0]?.contains(point) == true }
     }
 
     func frame(of tab: UUID) -> CGRect? { frames[tab] }

@@ -239,10 +239,7 @@ extension CommandLineController {
         case "session.status", "session.show", "display.list":
             try request.validateArguments(["connection"])
             let session = try resolveSession(request)
-            if request.command == "session.show" {
-                sessions.select(session.connection.id)
-                show()
-            }
+            if request.command == "session.show" { sessions.select(session.connection.id) }
             if request.command == "display.list" {
                 return .object(["connection_id": .string(session.connection.id.uuidString), "displays": displayList(session)])
             }
@@ -345,7 +342,6 @@ extension CommandLineController {
             session = sessions.session(for: connection.id)!
             if !reused { session.attemptStartedByCommandLine = true }
             acted = !reused
-            if !background { show() }
             if try request.flag("no_wait") { return .object(["session": sessionInfo(session), "reused": .bool(reused)]) }
         }
         var retried = false

@@ -7,6 +7,8 @@ import os
 @main @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindowController: TabWindowController?
+    /// The windows of the tabs that left the main window.
+    private var tabWindowControllers: [SessionTabs.Window: TabWindowController] = [:]
     private let updater = AppUpdater()
     private lazy var settings = NSHostingSceneRepresentation { [updater] in Settings { SettingsView(updater: updater.sparkle) } }
     private var statusMenu: StatusMenu?
@@ -59,6 +61,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 sessionTabs: sessionTabs
             )
             mainWindowController = windowController
+            windowController.onMoveToNewWindow = { [weak self] id, point in self?.moveToNewWindow(id, at: point) }
+            sessionTabs.onSelectionChange = { [weak self] window, selection in self?.show(selection, in: window) }
+            sessionTabs.onShow = { [weak self] window in self?.showWindow(window) }
             configureMenu()
             statusMenu = StatusMenu(
                 sessionTabs: sessionTabs,
@@ -66,25 +71,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 updater: updater,
                 onOpen: { [weak self] in self?.showMainWindow() },
                 onShowTab: { [weak self] id in
-                    self?.showMainWindow()
-                    self?.mainWindowController?.select(id)
+                    guard let self, let window = sessionTabs.window(of: id) else { return }
+                    showWindow(window)
+                    controller(for: window)?.select(id)
                 },
                 onShowSettings: { [weak self] in self?.showSettings(nil) }
             )
             NotificationCenter.default.addObserver(
                 self, selector: #selector(windowWillClose(_:)), name: NSWindow.willCloseNotification, object: nil
             )
-            if let mainWindowController {
-                let controller = CommandLineController(
-                    mainWindow: mainWindowController, sessions: sessionTabs,
-                    connectionStore: connectionStore, credentialStore: credentialStore,
-                    show: { [weak self] in self?.showMainWindow() })
-                commandLineController = controller
-                Task {
-                    do { try await controller.start() } catch {
-                        Logger(subsystem: "com.peblon.remora", category: "Control").error(
-                            "Control listener failed: \(error.localizedDescription, privacy: .public)")
-                    }
+            let controller = CommandLineController(sessions: sessionTabs, connectionStore: connectionStore, credentialStore: credentialStore)
+            commandLineController = controller
+            Task {
+                do { try await controller.start() } catch {
+                    Logger(subsystem: "com.peblon.remora", category: "Control").error(
+                        "Control listener failed: \(error.localizedDescription, privacy: .public)")
                 }
             }
             if !Self.launchedInBackground {
@@ -203,6 +204,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = """
             Double-click a connection to open it in a tab. Each connection has at most one tab.
 
+            Drag a tab out of the toolbar to give it a window of its own, or onto another window's toolbar to move it there. Closing that window returns its tabs to the main window.
+
             When the remote computer has several displays, a tab shows one. Choose it from the More menu in the toolbar.
 
             Help > Keyboard Shortcuts lists the shortcuts that stay on this Mac while a session has the keyboard.
@@ -235,15 +238,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showMainWindow() {
-        mainWindowController?.showWindow(nil)
-        mainWindowController?.window?.makeKeyAndOrderFront(nil)
+        showWindow(.main)
+    }
+
+    // MARK: Tab windows
+
+    private func controller(for window: SessionTabs.Window) -> TabWindowController? {
+        window == .main ? mainWindowController : tabWindowControllers[window]
+    }
+
+    private func showWindow(_ window: SessionTabs.Window) {
+        guard let controller = controller(for: window) else { return }
+        controller.showWindow(nil)
+        controller.window?.makeKeyAndOrderFront(nil)
         updateActivationPolicy()
         NSApplication.shared.activate()
     }
 
-    /// The Dock icon shows while the main window, Settings or Keyboard Shortcuts is open, including minimized.
+    /// Shows a window's selected page. A window other than the main one that has nothing to show has lost its
+    /// last tab, and closes.
+    private func show(_ selection: UUID?, in window: SessionTabs.Window) {
+        if selection == nil, let emptied = tabWindowControllers.removeValue(forKey: window) {
+            emptied.close()
+        } else {
+            controller(for: window)?.showPage(selection)
+        }
+    }
+
+    /// Gives the tab a window of its own, the size of the window it leaves. A dropped tab's window has the tab
+    /// under the pointer. Without a drop point the window sits a title bar's height down and right of the one
+    /// it leaves, or up and left where the screen has no room, so it never covers that window exactly.
+    private func moveToNewWindow(_ id: UUID, at point: NSPoint?) {
+        guard let sessionTabs, let source = sessionTabs.window(of: id).flatMap(controller(for:)), let sourceWindow = source.window else { return }
+        let isFullScreen = sourceWindow.styleMask.contains(.fullScreen)
+        // A window's only tab already has the window to itself, so the window moves instead.
+        guard source === mainWindowController || sessionTabs.tabs(in: source.tabWindow).count > 1 else {
+            if let point, !isFullScreen { sourceWindow.setFrameTopLeftPoint(Self.topLeft(of: sourceWindow, withTabAt: point)) }
+            return
+        }
+        let tabWindow = SessionTabs.Window()
+        let controller = TabWindowController(sessionTabs: sessionTabs, tabWindow: tabWindow)
+        controller.onMoveToNewWindow = { [weak self] id, point in self?.moveToNewWindow(id, at: point) }
+        controller.onClose = { [weak self] in
+            // A window that closed because it lost its last tab is gone from here already and has no tabs to return.
+            guard let self, tabWindowControllers.removeValue(forKey: tabWindow) != nil else { return }
+            sessionTabs.merge(tabWindow)
+        }
+        tabWindowControllers[tabWindow] = controller
+        if let window = controller.window {
+            if !isFullScreen { window.setContentSize(sourceWindow.contentLayoutRect.size) }
+            if let point {
+                window.setFrameTopLeftPoint(Self.topLeft(of: window, withTabAt: point))
+            } else if isFullScreen {
+                window.center()
+            } else {
+                let step = window.frame.height - window.contentLayoutRect.height
+                var origin = NSPoint(x: sourceWindow.frame.minX + step, y: sourceWindow.frame.minY - step)
+                if let visible = sourceWindow.screen?.visibleFrame, !visible.contains(NSRect(origin: origin, size: window.frame.size)) {
+                    origin = NSPoint(x: sourceWindow.frame.minX - step, y: sourceWindow.frame.minY + step)
+                }
+                window.setFrameOrigin(origin)
+            }
+        }
+        sessionTabs.move(id, to: tabWindow)
+    }
+
+    /// Where a window's top left corner goes so that its first tab is under the pointer: past the window buttons
+    /// and halfway down the toolbar.
+    private static func topLeft(of window: NSWindow, withTabAt point: NSPoint) -> NSPoint {
+        NSPoint(x: point.x - 150, y: point.y + (window.frame.height - window.contentLayoutRect.height) / 2)
+    }
+
+    /// The Dock icon shows while the main window, a tab window, Settings or Keyboard Shortcuts is open, including minimized.
     private func updateActivationPolicy() {
-        let windowOpen = [mainWindowController?.window, NSApplication.shared.settingsWindow, shortcutsWindow].contains {
+        let windows = [mainWindowController?.window, NSApplication.shared.settingsWindow, shortcutsWindow] + tabWindowControllers.values.map(\.window)
+        let windowOpen = windows.contains {
             guard let window = $0 else { return false }
             return window.isVisible || window.isMiniaturized
         }
@@ -350,7 +419,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .keyEquivalentModifierMask = localChord
         windowMenu.addItem(withTitle: "Show Next Tab", action: #selector(TabWindowController.showNextTab(_:)), keyEquivalent: "]")
             .keyEquivalentModifierMask = localChord
-        for item in mainWindowController?.tabMenuItems ?? [] { windowMenu.addItem(item) }
+        windowMenu.addItem(withTitle: "Move Tab to New Window", action: #selector(TabWindowController.moveTabToNewWindow(_:)), keyEquivalent: "")
+        for item in TabWindowController.tabMenuItems { windowMenu.addItem(item) }
         windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
         NSApplication.shared.windowsMenu = windowMenu
