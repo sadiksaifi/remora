@@ -13,10 +13,10 @@
       "description": "Send system shortcuts to the remote computer when Remora has Accessibility permission.",
       "default": true
     },
-    "openInNewWindows": {
+    "openInTabs": {
       "type": "boolean",
-      "description": "Open a connection in a window of its own instead of a tab in the main window.",
-      "default": false
+      "description": "Open connections in tabs instead of new windows.",
+      "default": true
     },
     "showAgentPointer": {
       "type": "boolean",

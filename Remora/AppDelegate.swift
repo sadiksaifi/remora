@@ -5,10 +5,11 @@ import SwiftUI
 import os
 
 @main @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var mainWindowController: TabWindowController?
     /// The windows of the tabs that have a window of their own, by tab.
     private var detachedWindowControllers: [UUID: TabWindowController] = [:]
+    private weak var newestDetachedWindow: NSWindow?
     private let updater = AppUpdater()
     private lazy var settings = NSHostingSceneRepresentation { [updater] in Settings { SettingsView(updater: updater.sparkle) } }
     private var statusMenu: StatusMenu?
@@ -206,7 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.informativeText = """
             Double-click a connection to open it in a tab. Each connection has at most one tab.
 
-            Drag a tab out of the toolbar to give it a window of its own, or choose File > Open in New Window for a connection. Window > Move Window to Tab returns it to the tabs. Closing the window closes the session. Settings can open every connection in a new window.
+            Drag a tab out of the toolbar to give it a window of its own, or choose File > Open in New Window for a connection. Window > Merge All Windows returns every window to the tabs. Closing a window closes its session.
 
             When the remote computer has several displays, a tab shows one. Choose it from the More menu in the toolbar.
 
@@ -233,6 +234,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateActivationPolicy()
     }
 
+    /// Returns every session's own window to the main window's tabs. The session whose window is in front shows.
+    @objc private func mergeAllWindows(_ sender: Any?) {
+        guard canMergeAllWindows else { return }
+        sessionTabs?.mergeAllWindows(showing: detachedWindowControllers.values.first { $0.window?.isMainWindow == true }?.detachedTab)
+    }
+
+    /// A window with a sheet keeps its tab, as tab changes do.
+    private var canMergeAllWindows: Bool {
+        let controllers = detachedWindowControllers.values + [mainWindowController].compactMap { $0 }
+        return !detachedWindowControllers.isEmpty && controllers.allSatisfy(\.canChangeTabs)
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        menuItem.action != #selector(mergeAllWindows(_:)) || canMergeAllWindows
+    }
+
     /// Shows the window with the connections list.
     @objc private func showConnections(_ sender: Any?) {
         showMainWindow()
@@ -253,29 +270,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Makes the window of a tab that leaves the main window, the size of the main window. A dropped tab's
     /// window has its title under the pointer. Without a drop point the window sits a title bar's height down
-    /// and right of the main window, or up and left where the screen has no room, so it never covers that
-    /// window exactly.
+    /// and right of the newest such window or else the main window, or up and left where the screen has no
+    /// room, so it never covers that window exactly.
     private func openWindow(for id: UUID, at point: NSPoint?) {
         guard let sessionTabs else { return }
         let controller = TabWindowController(sessionTabs: sessionTabs, tab: id)
         guard let window = controller.window else { return }
-        controller.canReturnToTabs = { [weak self] in self?.mainWindowController?.canChangeTabs ?? false }
         detachedWindowControllers[id] = controller
         let main = mainWindowController?.window
-        let mainIsFullScreen = main?.styleMask.contains(.fullScreen) == true
-        if let main, !mainIsFullScreen { window.setContentSize(main.contentLayoutRect.size) }
+        if let main, !main.styleMask.contains(.fullScreen) { window.setContentSize(main.contentLayoutRect.size) }
         let step = window.frame.height - window.contentLayoutRect.height
+        let neighbor = [newestDetachedWindow, main].compactMap(\.self).first { $0.isVisible && !$0.styleMask.contains(.fullScreen) }
         if let point {
             window.setFrameTopLeftPoint(NSPoint(x: point.x - 150, y: point.y + step / 2))
-        } else if let main, main.isVisible, !mainIsFullScreen {
-            var origin = NSPoint(x: main.frame.minX + step, y: main.frame.minY - step)
-            if let visible = main.screen?.visibleFrame, !visible.contains(NSRect(origin: origin, size: window.frame.size)) {
-                origin = NSPoint(x: main.frame.minX - step, y: main.frame.minY + step)
+        } else if let neighbor {
+            var topLeft = NSPoint(x: neighbor.frame.minX + step, y: neighbor.frame.maxY - step)
+            let frame = NSRect(x: topLeft.x, y: topLeft.y - window.frame.height, width: window.frame.width, height: window.frame.height)
+            if let visible = neighbor.screen?.visibleFrame, !visible.contains(frame) {
+                topLeft = NSPoint(x: neighbor.frame.minX - step, y: neighbor.frame.maxY + step)
             }
-            window.setFrameOrigin(origin)
+            window.setFrameTopLeftPoint(topLeft)
         } else {
             window.center()
         }
+        newestDetachedWindow = window
     }
 
     /// The Dock icon shows while the main window, a tab's own window, Settings or Keyboard Shortcuts is open, including minimized.
@@ -391,7 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowMenu.addItem(withTitle: "Show Next Tab", action: #selector(TabWindowController.showNextTab(_:)), keyEquivalent: "]")
             .keyEquivalentModifierMask = localChord
         windowMenu.addItem(withTitle: "Move Tab to New Window", action: #selector(TabWindowController.moveTabToNewWindow(_:)), keyEquivalent: "")
-        windowMenu.addItem(withTitle: "Move Window to Tab", action: #selector(TabWindowController.moveWindowToTab(_:)), keyEquivalent: "")
+        windowMenu.addItem(withTitle: "Merge All Windows", action: #selector(mergeAllWindows(_:)), keyEquivalent: "").target = self
         for item in TabWindowController.tabMenuItems { windowMenu.addItem(item) }
         windowMenu.addItem(.separator())
         windowMenu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")

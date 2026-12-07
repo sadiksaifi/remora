@@ -124,7 +124,7 @@ final class SessionTabs {
     ) throws -> Bool {
         let isNew = sessions[connection.id] == nil
         let show = { [self] (id: UUID) in
-            switch placement ?? (isNew && AppSettings.openInNewWindows ? .window : nil) {
+            switch placement ?? (isNew && !AppSettings.openInTabs ? .window : nil) {
             case .window: detach(id)
             case .tab where isDetached(id): attach(id)
             default: select(id)
@@ -253,6 +253,19 @@ final class SessionTabs {
     func attach(_ id: UUID, at index: Int? = nil) {
         guard sessions[id] != nil else { return }
         arrange { $0.attach(id, at: index) }
+        onShow?(nil)
+    }
+
+    /// Returns every tab that has a window of its own to the main window, in the order they opened, and brings
+    /// the main window forward. It shows `front`, the tab whose window was in front, or else what it showed.
+    func mergeAllWindows(showing front: UUID?) {
+        let detached = tabs.map(\.id).filter(isDetached)
+        guard !detached.isEmpty else { return }
+        let shown = front ?? selection
+        arrange {
+            for id in detached { $0.attach(id) }
+            $0.select(shown)
+        }
         onShow?(nil)
     }
 

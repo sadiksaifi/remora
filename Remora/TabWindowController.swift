@@ -36,7 +36,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     private let sessionTabs: SessionTabs
     /// The tab this window belongs to, or nil in the main window.
-    private let detachedTab: UUID?
+    let detachedTab: UUID?
     /// Nil in a tab's own window.
     private let connectionsViewController: ConnectionsViewController?
     /// Holds the shown page: the connections list or one session tab.
@@ -74,8 +74,6 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var eventMonitor: Any?
     /// The tab under a pressed mouse button and where the press began, until the press ends or drags the tab.
     private var pressedTab: (id: UUID, location: NSPoint)?
-    /// In a tab's own window: whether the main window can take the tab back now.
-    var canReturnToTabs: () -> Bool = { true }
 
     /// The main window.
     convenience init(connectionStore: ConnectionStore, credentialStore: CredentialStore, sessionTabs: SessionTabs) {
@@ -452,12 +450,6 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         canChangeTabs && tabs.contains { $0.id == id }
     }
 
-    /// Returns this window's session to the main window's tabs.
-    @objc func moveWindowToTab(_ sender: Any?) {
-        guard let detachedTab, canChangeTabs, canReturnToTabs() else { return }
-        sessionTabs.attach(detachedTab)
-    }
-
     @objc func closeTab(_ sender: Any?) {
         guard let id = (sender as? NSMenuItem)?.representedObject as? UUID ?? selection else { return }
         close(id)
@@ -643,8 +635,6 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             return session != nil && canChangeTabs
         case #selector(moveTabToNewWindow(_:)):
             return ((menuItem.representedObject as? UUID) ?? selection).map(canMoveToNewWindow) ?? false
-        case #selector(moveWindowToTab(_:)):
-            return detachedTab != nil && canChangeTabs && canReturnToTabs()
         case #selector(toggleKeyboardCapture(_:)):
             menuItem.state = hasKeyboard ? .on : .off
             return session?.isConnected == true
@@ -775,12 +765,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
         let close = NSMenuItem(title: detachedTab == nil ? "Close Tab" : "Close Window", action: #selector(closeTab(_:)), keyEquivalent: "w")
         close.keyEquivalentModifierMask = [.control, .option, .command]
-        var ending = [
-            detachedTab == nil
-                ? NSMenuItem(title: "Move Tab to New Window", action: #selector(moveTabToNewWindow(_:)), keyEquivalent: "")
-                : NSMenuItem(title: "Move Window to Tab", action: #selector(moveWindowToTab(_:)), keyEquivalent: ""),
-            close,
-        ]
+        var ending = [close]
         if session.canDisconnect {
             ending.insert(NSMenuItem(title: "Disconnect", action: #selector(disconnectSession(_:)), keyEquivalent: ""), at: 0)
         }
