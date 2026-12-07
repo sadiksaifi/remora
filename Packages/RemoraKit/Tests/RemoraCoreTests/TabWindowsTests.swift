@@ -67,6 +67,7 @@ private func opened(_ tabs: UUID...) -> TabWindows {
     windows.select(a)
     #expect(windows.selection == nil)
     windows.selectAdjacent(forward: true)
+    #expect(windows.selection == b)
     windows.selectAdjacent(forward: true)
     #expect(windows.selection == b)
 }
