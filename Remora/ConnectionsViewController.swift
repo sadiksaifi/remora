@@ -116,7 +116,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
             title: "New Connection", for: Connection(name: "", host: "", username: ""), password: "", isBlank: true)
     }
 
-    /// Opens each target where Settings say, or shows its tab or window.
+    /// Opens each target in a tab, or shows its tab or window.
     @objc func connect(_ sender: Any?) {
         open(connectTargets(for: sender))
     }

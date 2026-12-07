@@ -63,10 +63,6 @@ private struct GeneralPane: View {
 
     var body: some View {
         Form {
-            Section("Connections") {
-                Toggle("Open connections in tabs instead of new windows", isOn: AppSettings.binding(\.openInTabs, default: true))
-                    .accessibilityIdentifier("openInTabs")
-            }
             Section("Keyboard") {
                 Toggle(isOn: AppSettings.binding(\.captureSystemShortcuts, default: true)) {
                     Text(Self.captureShortcutsTitle)

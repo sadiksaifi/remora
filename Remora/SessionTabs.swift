@@ -115,16 +115,15 @@ final class SessionTabs {
 
     /// Opens or reuses a tab. Background callers leave selection unchanged. Ended tabs reconnect in place.
     /// A tab that is shown goes where `placement` says. Without one, an open tab stays where it is and a new
-    /// one goes where Settings say.
+    /// one is a tab.
     /// The command line passes `commandLine`. Returns true when it started a new session attempt.
     @discardableResult
     func open(
         _ connection: Connection, select shouldSelect: Bool = true, in placement: Placement? = nil, commandLine: Bool = false,
         resolution: ConnectionResolution? = nil
     ) throws -> Bool {
-        let isNew = sessions[connection.id] == nil
         let show = { [self] (id: UUID) in
-            switch placement ?? (isNew && !AppSettings.openInTabs ? .window : nil) {
+            switch placement {
             case .window: detach(id)
             case .tab where isDetached(id): attach(id)
             default: select(id)

@@ -16,7 +16,6 @@ enum AppSettings {
 
     static var values: RemoraPreferences { store.values }
     static var captureSystemShortcuts: Bool { values.captureSystemShortcuts ?? true }
-    static var openInTabs: Bool { values.openInTabs ?? true }
     static var showAgentPointer: Bool { values.showAgentPointer ?? true }
     static var showPointerInRecordings: Bool { values.showPointerInRecordings ?? true }
     static var showKeyPresses: Bool { values.showKeyPresses ?? false }

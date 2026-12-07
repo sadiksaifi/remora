@@ -13,11 +13,6 @@
       "description": "Send system shortcuts to the remote computer when Remora has Accessibility permission.",
       "default": true
     },
-    "openInTabs": {
-      "type": "boolean",
-      "description": "Open connections in tabs instead of new windows.",
-      "default": true
-    },
     "showAgentPointer": {
       "type": "boolean",
       "description": "Show the agent pointer while the command line controls a session.",

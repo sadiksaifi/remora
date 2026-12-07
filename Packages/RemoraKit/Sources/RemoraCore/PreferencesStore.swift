@@ -14,7 +14,6 @@ public struct RemoraPreferences: Codable, Equatable, Sendable {
 
     var schema: String?
     public var captureSystemShortcuts: Bool?
-    public var openInTabs: Bool?
     public var showAgentPointer: Bool?
     public var showPointerInRecordings: Bool?
     public var showKeyPresses: Bool?
@@ -26,7 +25,7 @@ public struct RemoraPreferences: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case schema = "$schema"
-        case captureSystemShortcuts, openInTabs, showAgentPointer, showPointerInRecordings, showKeyPresses, keyPressSize, saveLocation, updates
+        case captureSystemShortcuts, showAgentPointer, showPointerInRecordings, showKeyPresses, keyPressSize, saveLocation, updates
     }
 
     public static func isValidSaveLocation(_ value: String) -> Bool {
