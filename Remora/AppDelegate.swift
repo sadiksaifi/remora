@@ -211,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         alert.informativeText = """
             Double-click a connection to open it in a tab. Each connection has at most one tab.
 
-            Drag a tab out of the toolbar to give it a window of its own, or choose File > Open in New Window for a connection. Window > Merge All Windows returns every window to the tabs. Closing a window closes its session.
+            Drag a tab out of the toolbar to give it a window of its own, or choose File > Open in New Window for a connection. Window > Merge All Windows returns every window to the tabs. Closing a session’s window closes the session.
 
             When the remote computer has several displays, a tab shows one. Choose it from the More menu in the toolbar.
 
