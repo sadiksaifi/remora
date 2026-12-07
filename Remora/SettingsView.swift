@@ -58,18 +58,16 @@ private struct GeneralPane: View {
     private static let captureShortcutsTitle = "Send system shortcuts to the remote computer"
     private static let keyPressesTitle = "Show key presses"
     private static let pointerTitle = "Show pointer in recordings"
-    private static let newWindowsTitle = "Open connections in new windows instead of tabs"
 
     private var folder: URL { AppSettings.saveFolder ?? ScreenshotDestination.screenshotLocation }
 
     var body: some View {
         Form {
             Section("Connections") {
-                Toggle(isOn: AppSettings.binding(\.openInNewWindows, default: false)) {
-                    Text(Self.newWindowsTitle)
-                    Text("To choose for one connection, use Open in New Tab or Open in New Window in the File menu.")
+                Picker("Open connections in", selection: AppSettings.binding(\.openInNewWindows, default: false)) {
+                    Text("Tabs").tag(false)
+                    Text("New Windows").tag(true)
                 }
-                .accessibilityLabel(Self.newWindowsTitle)
                 .accessibilityIdentifier("openInNewWindows")
             }
             Section("Keyboard") {
