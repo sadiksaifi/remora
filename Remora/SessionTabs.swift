@@ -134,7 +134,8 @@ final class SessionTabs {
         }
         let id = connection.id
         if let existing = sessions[id] {
-            if existing.state.isLive, !connection.hasSameAccount(as: existing.attemptConnection) {
+            // A placement only moves a live session, which keeps the account it connected with.
+            if existing.state.isLive, placement == nil, !connection.hasSameAccount(as: existing.attemptConnection) {
                 throw ControlFailure(
                     .actionFailed, kind: "session_exists", "This profile has an active session for a different account.",
                     suggestion: "End the existing session before connecting to the edited profile.", disposition: .notDelivered)
