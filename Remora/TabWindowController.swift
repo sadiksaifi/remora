@@ -86,11 +86,11 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         self.init(sessionTabs: sessionTabs, detachedTab: nil, connectionsViewController: connections)
     }
 
-    /// A tab's own window. It has its content size before the session moves in, so a session that fits its
-    /// window asks the remote computer for one size and not two.
-    convenience init(sessionTabs: SessionTabs, tab: UUID, contentSize: NSSize?) {
+    /// A tab's own window. `place` gives it its size and its place on screen before the session moves in, so a
+    /// session that fits its window asks the remote computer for one size and not several.
+    convenience init(sessionTabs: SessionTabs, tab: UUID, place: (TabWindowController) -> Void) {
         self.init(sessionTabs: sessionTabs, detachedTab: tab, connectionsViewController: nil)
-        if let contentSize { window?.setContentSize(contentSize) }
+        place(self)
         showPage(tab)
     }
 

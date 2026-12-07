@@ -9,7 +9,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var mainWindowController: TabWindowController?
     /// The windows of the tabs that have a window of their own, by tab.
     private var detachedWindowControllers: [UUID: TabWindowController] = [:]
-    private weak var newestDetachedWindow: NSWindow?
     private let updater = AppUpdater()
     private lazy var settings = NSHostingSceneRepresentation { [updater] in Settings { SettingsView(updater: updater.sparkle) } }
     private var statusMenu: StatusMenu?
@@ -272,32 +271,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApplication.shared.activate()
     }
 
-    /// Makes the window of a tab that leaves the main window, the size of the main window. A dropped tab's
-    /// window has its title under the pointer. Without a drop point the window sits a title bar's height down
-    /// and right of the newest such window or else the main window, or up and left where the screen has no
-    /// room, so it never covers that window exactly.
     private func openWindow(for id: UUID, at point: NSPoint?) {
         guard let sessionTabs else { return }
-        let main = mainWindowController?.window
-        let size = main.flatMap { $0.styleMask.contains(.fullScreen) ? nil : $0.contentLayoutRect.size }
-        let controller = TabWindowController(sessionTabs: sessionTabs, tab: id, contentSize: size)
+        detachedWindowControllers[id] = TabWindowController(sessionTabs: sessionTabs, tab: id) { [self] in place($0, at: point) }
+    }
+
+    /// Gives the window of a tab that leaves the main window the size of the main window. A dropped tab's
+    /// window has its title under the pointer. Without a drop point the window takes the first free place in
+    /// a row of steps, each a title bar's height down and right of the main window, or up and left where the
+    /// screen has no room, so it never covers the main window or another tab's window exactly.
+    private func place(_ controller: TabWindowController, at point: NSPoint?) {
         guard let window = controller.window else { return }
-        detachedWindowControllers[id] = controller
-        let step = window.frame.height - window.contentLayoutRect.height
-        let neighbor = [newestDetachedWindow, main].compactMap(\.self).first { $0.isVisible && !$0.styleMask.contains(.fullScreen) }
-        if let point {
-            controller.moveTitle(to: point)
-        } else if let neighbor {
-            var topLeft = NSPoint(x: neighbor.frame.minX + step, y: neighbor.frame.maxY - step)
-            let frame = NSRect(x: topLeft.x, y: topLeft.y - window.frame.height, width: window.frame.width, height: window.frame.height)
-            if let visible = neighbor.screen?.visibleFrame, !visible.contains(frame) {
-                topLeft = NSPoint(x: neighbor.frame.minX - step, y: neighbor.frame.maxY + step)
-            }
-            window.setFrameTopLeftPoint(topLeft)
-        } else {
-            window.center()
-        }
-        newestDetachedWindow = window
+        let main = mainWindowController?.window.flatMap { $0.styleMask.contains(.fullScreen) ? nil : $0 }
+        if let main { window.setContentSize(main.contentLayoutRect.size) }
+        if let point { return controller.moveTitle(to: point) }
+        window.center()
+        let anchor = main.flatMap { $0.isVisible ? $0 : nil }
+        let others = ([anchor] + detachedWindowControllers.values.map(\.window)).compactMap(\.self)
+        let base = (anchor ?? window).frame
+        let size = window.frame.size
+        let visible = (anchor ?? window).screen?.visibleFrame
+        let step = size.height - window.contentLayoutRect.height
+        let spots = [1, -1].flatMap { direction in (0...16).map { CGFloat($0 * direction) * step } }
+            .map { NSPoint(x: base.minX + $0, y: base.maxY - $0) }
+        let isFree = { (spot: NSPoint) in !others.contains { abs($0.frame.minX - spot.x) < 1 && abs($0.frame.maxY - spot.y) < 1 } }
+        let fits = { (spot: NSPoint) in visible?.contains(NSRect(x: spot.x, y: spot.y - size.height, width: size.width, height: size.height)) ?? true }
+        if let spot = spots.first(where: { isFree($0) && fits($0) }) ?? spots.first(where: isFree) { window.setFrameTopLeftPoint(spot) }
     }
 
     /// The Dock icon shows while the main window, a tab's own window, Settings or Keyboard Shortcuts is open, including minimized.
