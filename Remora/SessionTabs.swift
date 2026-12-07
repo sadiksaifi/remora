@@ -48,6 +48,9 @@ final class SessionTabs {
     /// Called after a request to show a page, so its window comes forward: a tab's own window, or the main
     /// window for nil.
     @ObservationIgnored var onShow: ((UUID?) -> Void)?
+    /// Whether the tab may change windows now. A sheet on a window holds the move back, so the sheet never loses
+    /// its window or ends up over another tab.
+    @ObservationIgnored var canMove: (UUID) -> Bool = { _ in true }
     @ObservationIgnored private var sessions: [UUID: SessionViewController] = [:]
     @ObservationIgnored private var closingCaptures: [UUID: SessionCapture] = [:]
     @ObservationIgnored private let connectionStore: ConnectionStore
@@ -236,23 +239,25 @@ final class SessionTabs {
     }
 
     /// Gives the tab a window of its own and brings it forward. A shown tab gives way in the main window as a
-    /// closed tab does. A tab dragged out comes with the screen point it was dropped at.
+    /// closed tab does. A tab dragged out comes with the screen point it was dropped at. A tab that may not
+    /// move now stays, and its window comes forward.
     func detach(_ id: UUID, at point: CGPoint? = nil) {
         guard sessions[id] != nil else { return }
-        if !isDetached(id) {
+        if !isDetached(id), canMove(id) {
             arrange { $0.detach(id) }
             onDetach?(id, point)
         }
-        onShow?(id)
+        onShow?(isDetached(id) ? id : nil)
     }
 
     /// Puts the tab in the main window, shows it there and brings the main window forward. The tab takes the
     /// place at `index` among the window's other tabs, or the place after the last of them. A tab with a window
-    /// of its own returns from it, and one of the main window's tabs changes place.
+    /// of its own returns from it, and one of the main window's tabs changes place. A tab that may not move now
+    /// stays, and its window comes forward.
     func attach(_ id: UUID, at index: Int? = nil) {
         guard sessions[id] != nil else { return }
-        arrange { $0.attach(id, at: index) }
-        onShow?(nil)
+        if canMove(id) { arrange { $0.attach(id, at: index) } }
+        onShow?(isDetached(id) ? id : nil)
     }
 
     /// Returns every tab that has a window of its own to the main window, in the order they opened, and brings

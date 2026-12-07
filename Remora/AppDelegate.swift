@@ -66,6 +66,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             sessionTabs.onDetach = { [weak self] id, point in self?.openWindow(for: id, at: point) }
             sessionTabs.onWindowEnd = { [weak self] id in self?.detachedWindowControllers.removeValue(forKey: id)?.close() }
             sessionTabs.onShow = { [weak self] id in self?.show(id.flatMap { self?.detachedWindowControllers[$0] } ?? self?.mainWindowController) }
+            sessionTabs.canMove = { [weak self] id in
+                guard let self else { return false }
+                return [mainWindowController, detachedWindowControllers[id]].compactMap(\.self).allSatisfy(\.canChangeTabs)
+            }
             configureMenu()
             statusMenu = StatusMenu(
                 sessionTabs: sessionTabs,
