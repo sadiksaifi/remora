@@ -4,10 +4,16 @@ import RemoraControl
 import RemoraCore
 import os
 
-/// The open session tabs of the main window, at most one per connection, and which page the window shows:
-/// the connections list (home) or one tab. Views observe it; the main window shows the selected page.
+/// The open session tabs, at most one per connection, and which page the main window shows: the connections
+/// list (home) or one of its tabs. A tab opens in the main window unless it is asked for a window of its own,
+/// and it can move between the two. Views observe it; the main window shows the selected page.
 @MainActor @Observable
 final class SessionTabs {
+    /// Where a connection opens.
+    enum Placement {
+        case tab, window
+    }
+
     struct Tab: Identifiable, Equatable {
         /// The connection ID.
         let id: UUID
@@ -28,11 +34,23 @@ final class SessionTabs {
 
     /// Called when a connected session's last-connected date could not be saved.
     @ObservationIgnored var onStoreFailure: ((any Error) -> Void)?
+    /// Every tab in the order they opened, with or without a window of its own.
     private(set) var tabs: [Tab] = []
-    /// The shown tab, or nil while the connections list shows.
-    private(set) var selection: UUID?
-    /// Called synchronously after the selection changes, so the window shows the page before a session starts.
-    @ObservationIgnored var onSelectionChange: ((_ old: UUID?, _ new: UUID?) -> Void)?
+    private var windows = TabWindows()
+    /// Called synchronously after the main window's selection changes, so the window shows the page before a
+    /// session starts.
+    @ObservationIgnored var onSelectionChange: ((UUID?) -> Void)?
+    /// Called synchronously when a tab gets a window of its own, so the window shows the session before it
+    /// starts. A tab dragged out comes with the screen point it was dropped at.
+    @ObservationIgnored var onDetach: ((UUID, CGPoint?) -> Void)?
+    /// Called when a tab with a window of its own closes or returns to the main window, so its window closes.
+    @ObservationIgnored var onWindowEnd: ((UUID) -> Void)?
+    /// Called after a request to show a page, so its window comes forward: a tab's own window, or the main
+    /// window for nil.
+    @ObservationIgnored var onShow: ((UUID?) -> Void)?
+    /// Whether the tab may change windows now. A sheet on a window holds the move back, so the sheet never loses
+    /// its window or ends up over another tab.
+    @ObservationIgnored var canMove: (UUID) -> Bool = { _ in true }
     @ObservationIgnored private var sessions: [UUID: SessionViewController] = [:]
     @ObservationIgnored private var closingCaptures: [UUID: SessionCapture] = [:]
     @ObservationIgnored private let connectionStore: ConnectionStore
@@ -68,8 +86,17 @@ final class SessionTabs {
         tabs.count { $0.state.isLive }
     }
 
-    var selectedSession: SessionViewController? {
-        selection.flatMap { sessions[$0] }
+    /// The main window's tabs in the order of its tab strip.
+    var stripTabs: [Tab] {
+        windows.tabs.compactMap { id in tabs.first { $0.id == id } }
+    }
+
+    /// The tab the main window shows, or nil while it shows the connections list.
+    var selection: UUID? { windows.selection }
+
+    /// True for a tab that has a window of its own.
+    func isDetached(_ id: UUID) -> Bool {
+        windows.detached.contains(id)
     }
 
     func session(for id: UUID) -> SessionViewController? {
@@ -90,17 +117,30 @@ final class SessionTabs {
     }
 
     /// Opens or reuses a tab. Background callers leave selection unchanged. Ended tabs reconnect in place.
+    /// A tab that is shown goes where `placement` says. Without one, an open tab stays where it is and a new
+    /// one is a tab.
     /// The command line passes `commandLine`. Returns true when it started a new session attempt.
     @discardableResult
-    func open(_ connection: Connection, select shouldSelect: Bool = true, commandLine: Bool = false, resolution: ConnectionResolution? = nil) throws -> Bool {
+    func open(
+        _ connection: Connection, select shouldSelect: Bool = true, in placement: Placement? = nil, commandLine: Bool = false,
+        resolution: ConnectionResolution? = nil
+    ) throws -> Bool {
+        let show = { [self] (id: UUID) in
+            switch placement {
+            case .window: detach(id)
+            case .tab where isDetached(id): attach(id)
+            default: select(id)
+            }
+        }
         let id = connection.id
         if let existing = sessions[id] {
-            if existing.state.isLive, !connection.hasSameAccount(as: existing.attemptConnection) {
+            // A placement only moves a live session, which keeps the account it connected with.
+            if existing.state.isLive, placement == nil, !connection.hasSameAccount(as: existing.attemptConnection) {
                 throw ControlFailure(
                     .actionFailed, kind: "session_exists", "This profile has an active session for a different account.",
                     suggestion: "End the existing session before connecting to the edited profile.", disposition: .notDelivered)
             }
-            if shouldSelect { select(id) }
+            if shouldSelect { show(id) }
             guard !existing.state.isLive else { return false }
             existing.update(connection)
             // The command line starting someone else's ended tab again keeps who opened it and its resolution.
@@ -164,7 +204,8 @@ final class SessionTabs {
         )
         sessions[id] = session
         tabs.append(Tab(id: id, title: connection.name, state: session.state))
-        if shouldSelect { select(id) }
+        windows.open(id)
+        if shouldSelect { show(id) }
         session.onDisplayChange = { [weak self] display in self?.update(id) { $0.display = display } }
         session.configureCommandLine(commandLine, resolution: resolution)
         session.start()
@@ -179,38 +220,76 @@ final class SessionTabs {
         update(connection.id) { $0.title = session.displayedConnection.name }
     }
 
-    /// Shows the tab, or the connections list for nil.
+    /// Shows the tab, or the connections list for nil, and brings its window forward: the tab's own window, or
+    /// the main window.
     func select(_ id: UUID?) {
-        guard id != selection, id.map({ sessions[$0] != nil }) ?? true else { return }
-        let old = selection
-        selection = id
-        onSelectionChange?(old, id)
+        guard id.map({ sessions[$0] != nil }) ?? true else { return }
+        arrange { $0.select(id) }
+        onShow?(id.flatMap { isDetached($0) ? $0 : nil })
     }
 
-    /// Shows the tab at the zero-based index.
+    /// Shows the main window's tab at the zero-based index.
     func select(index: Int) {
-        guard tabs.indices.contains(index) else { return }
-        select(tabs[index].id)
+        guard windows.tabs.indices.contains(index) else { return }
+        arrange { $0.select($0.tabs[index]) }
     }
 
-    /// Moves to the next or previous tab, wrapping around. From the connections list it moves to the first or last tab.
+    /// Moves to the main window's next or previous tab, wrapping around. From the connections list it moves to the first or last tab.
     func selectAdjacent(forward: Bool) {
-        guard !tabs.isEmpty else { return }
-        let current = selection.flatMap { id in tabs.firstIndex { $0.id == id } }
-        let index =
-            current.map { ($0 + (forward ? 1 : -1) + tabs.count) % tabs.count }
-            ?? (forward ? 0 : tabs.count - 1)
-        select(tabs[index].id)
+        arrange { $0.selectAdjacent(forward: forward) }
     }
 
-    /// Disconnects the session without asking and removes its tab. A shown tab gives way to its right
-    /// neighbor, then its left neighbor, then the connections list.
+    /// Gives the tab a window of its own and brings it forward. A shown tab gives way in the main window as a
+    /// closed tab does. A tab dragged out comes with the screen point it was dropped at. A tab that may not
+    /// move now stays, and its window comes forward.
+    func detach(_ id: UUID, at point: CGPoint? = nil) {
+        guard sessions[id] != nil else { return }
+        if !isDetached(id), canMove(id) {
+            arrange { $0.detach(id) }
+            onDetach?(id, point)
+        }
+        onShow?(isDetached(id) ? id : nil)
+    }
+
+    /// Puts the tab in the main window, shows it there and brings the main window forward. The tab takes the
+    /// place at `index` among the window's other tabs, or the place after the last of them. A tab with a window
+    /// of its own returns from it, and one of the main window's tabs changes place. A tab that may not move now
+    /// stays, and its window comes forward.
+    func attach(_ id: UUID, at index: Int? = nil) {
+        guard sessions[id] != nil else { return }
+        if canMove(id) { arrange { $0.attach(id, at: index) } }
+        onShow?(isDetached(id) ? id : nil)
+    }
+
+    /// Undoes a drag: the tab returns to its place in the main window, which shows what it showed before and
+    /// comes forward.
+    func restore(_ id: UUID, at index: Int, showing shown: UUID?) {
+        guard sessions[id] != nil, canMove(id) else { return }
+        arrange {
+            $0.attach(id, at: index)
+            $0.select(shown)
+        }
+        onShow?(nil)
+    }
+
+    /// Returns every tab that has a window of its own to the main window, in the order they opened, and brings
+    /// the main window forward. It shows `front`, the tab whose window was in front, or else what it showed.
+    func mergeAllWindows(showing front: UUID?) {
+        let detached = tabs.map(\.id).filter(isDetached)
+        guard !detached.isEmpty else { return }
+        let shown = front ?? selection
+        arrange {
+            for id in detached { $0.attach(id) }
+            $0.select(shown)
+        }
+        onShow?(nil)
+    }
+
+    /// Disconnects the session without asking and removes its tab, with its window if it has one. A tab the
+    /// main window shows gives way to its right neighbor, then its left neighbor, then the connections list.
     func close(_ id: UUID) {
         guard let index = tabs.firstIndex(where: { $0.id == id }) else { return }
-        if selection == id {
-            let neighbor = tabs.indices.contains(index + 1) ? tabs[index + 1].id : index > 0 ? tabs[index - 1].id : nil
-            select(neighbor)
-        }
+        arrange { $0.close(id) }
         if let session = sessions.removeValue(forKey: id) {
             let capture = session.capture
             let token = UUID()
@@ -255,6 +334,14 @@ final class SessionTabs {
             for await failure in group { if let failure { failures.append(failure) } }
             return failures
         }
+    }
+
+    /// Changes where the tabs are or what the main window shows, then tells the windows.
+    private func arrange(_ change: (inout TabWindows) -> Void) {
+        let before = windows
+        change(&windows)
+        if windows.selection != before.selection { onSelectionChange?(windows.selection) }
+        for id in before.detached.subtracting(windows.detached) { onWindowEnd?(id) }
     }
 
     private func update(_ id: UUID, _ change: (inout Tab) -> Void) {

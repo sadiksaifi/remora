@@ -10,7 +10,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let sessionTabs: SessionTabs
     /// Owns the agent control actions and their validation, which work while its window is closed.
-    private let windowController: MainWindowController
+    private let windowController: TabWindowController
     private let updater: AppUpdater
     private let onOpen: () -> Void
     private let onShowTab: (UUID) -> Void
@@ -30,7 +30,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     init(
         sessionTabs: SessionTabs,
-        windowController: MainWindowController,
+        windowController: TabWindowController,
         updater: AppUpdater,
         onOpen: @escaping () -> Void,
         onShowTab: @escaping (UUID) -> Void,
@@ -61,7 +61,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         addItem("Open \(AppIdentity.current.name)", #selector(open(_:)), to: menu)
         menu.addItem(
-            withTitle: "Stop All Agent Control", action: #selector(MainWindowController.stopAllAgentControl(_:)),
+            withTitle: "Stop All Agent Control", action: #selector(TabWindowController.stopAllAgentControl(_:)),
             keyEquivalent: ""
         ).target = windowController
         menu.addItem(.separator())

@@ -116,18 +116,35 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
             title: "New Connection", for: Connection(name: "", host: "", username: ""), password: "", isBlank: true)
     }
 
-    /// Opens each target in a tab, or shows its tab. From the context menu it applies only
-    /// to rows without a live session.
+    /// Opens each target in a tab, or shows its tab or window.
     @objc func connect(_ sender: Any?) {
-        var targets = targetRows(for: sender).map { rows[$0] }
-        if isContextMenuItem(sender) {
-            targets.removeAll { hasLiveSession($0) }
-        }
-        open(targets)
+        open(connectTargets(for: sender))
     }
 
+    /// Opens each target in a tab of the main window. A target that has a window returns to the tabs.
+    @objc func openInNewTab(_ sender: Any?) {
+        open(connectTargets(for: sender, in: .tab), in: .tab)
+    }
+
+    /// Opens each target in a window of its own. A target that has a tab gets a window for it.
+    @objc func openInNewWindow(_ sender: Any?) {
+        open(connectTargets(for: sender, in: .window), in: .window)
+    }
+
+    /// From the context menu, opening applies to rows without a live session. A placement also applies to a
+    /// live session that is in the other place.
+    private func connectTargets(for sender: Any?, in placement: SessionTabs.Placement? = nil) -> [Connection] {
+        let targets = targetRows(for: sender).map { rows[$0] }
+        guard isContextMenuItem(sender) else { return targets }
+        return targets.filter { target in
+            !hasLiveSession(target) || placement.map { ($0 == .window) != sessionTabs.isDetached(target.id) } ?? false
+        }
+    }
+
+    /// Shows each target's tab or window. A session that ended stays ended. Showing a tab clears the search and
+    /// with it the rows, so the targets are read first.
     @objc func showSessionTab(_ sender: Any?) {
-        open(targetRows(for: sender).map { rows[$0] }.filter(hasSessionTab))
+        for id in targetRows(for: sender).map({ rows[$0].id }) { sessionTabs.select(id) }
     }
 
     @objc func disconnect(_ sender: Any?) {
@@ -197,9 +214,11 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(connect(_:)):
-            isContextMenuItem(menuItem)
-                ? targetRows(for: menuItem).contains { !hasLiveSession(rows[$0]) }
-                : !targetRows(for: menuItem).isEmpty
+            !connectTargets(for: menuItem).isEmpty
+        case #selector(openInNewTab(_:)):
+            !connectTargets(for: menuItem, in: .tab).isEmpty
+        case #selector(openInNewWindow(_:)):
+            !connectTargets(for: menuItem, in: .window).isEmpty
         case #selector(showSessionTab(_:)):
             targetRows(for: menuItem).contains { hasSessionTab(rows[$0]) }
         case #selector(disconnect(_:)):
@@ -251,8 +270,9 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     private func contextMenu() -> NSMenu {
         let menu = NSMenu()
         menu.delegate = self
-        menu.addItem(withTitle: "Connect", action: #selector(connect(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Show Tab", action: #selector(showSessionTab(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Open in New Tab", action: #selector(openInNewTab(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Open in New Window", action: #selector(openInNewWindow(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: "Show Session", action: #selector(showSessionTab(_:)), keyEquivalent: "")
         menu.addItem(withTitle: "Disconnect", action: #selector(disconnect(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Edit…", action: #selector(editConnection(_:)), keyEquivalent: "")
@@ -269,7 +289,7 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
     func menuNeedsUpdate(_ menu: NSMenu) {
         for item in menu.items {
             switch item.action {
-            case #selector(connect(_:)), #selector(showSessionTab(_:)), #selector(disconnect(_:)):
+            case #selector(openInNewTab(_:)), #selector(openInNewWindow(_:)), #selector(showSessionTab(_:)), #selector(disconnect(_:)):
                 item.isHidden = !validateMenuItem(item)
             default:
                 break
@@ -374,10 +394,10 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
         view.window?.makeFirstResponder(tableView)
     }
 
-    /// Opens or shows each connection's tab.
-    func open(_ connections: [Connection]) {
+    /// Opens or shows each connection's tab or window.
+    func open(_ connections: [Connection], in placement: SessionTabs.Placement? = nil) {
         for connection in connections {
-            do { try sessionTabs.open(connection) } catch {
+            do { try sessionTabs.open(connection, in: placement) } catch {
                 showAlert("Couldn’t Connect", error: error, on: hostWindow)
                 return
             }

@@ -17,7 +17,7 @@ struct KeyboardShortcutsView: View {
                 ("Show Previous Tab", "⌃⌥⌘["),
                 ("Show Next Tab", "⌃⌥⌘]"),
                 ("Show Tab 1 Through 9", "⌃⌥⌘1 – 9"),
-                ("Close Tab", "⌃⌥⌘W"),
+                ("Close Tab or Window", "⌃⌥⌘W"),
             ]),
         Group(
             title: "Displays",

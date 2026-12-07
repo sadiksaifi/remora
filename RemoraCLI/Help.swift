@@ -151,11 +151,11 @@ enum Help {
 
         Subcommands:
           start    Connect and wait for the first picture, or reuse the open session.
-          show     Select the session's tab and bring Remora to the front.
+          show     Show the session's tab or window and bring Remora to the front.
           status   Get the session's state, challenge, displays, frame, input features, and control.
           wait     Wait for a session event.
           list     List open sessions.
-          end      Disconnect and close the tab.
+          end      Disconnect and close the tab or window.
 
         Arguments:
           <connection-id>                    ID from `remora connection list`.
@@ -174,7 +174,7 @@ enum Help {
           --remember                         Save the answer for later sessions.
           --event <event>                    connected, disconnected, frame, or recording-finished.
           --after <frame>                    With --event frame, wait for a frame newer than this one.
-          --keep-tab                         Disconnect and keep the tab open.
+          --keep-tab                         Disconnect and keep the tab or window open.
           --timeout <ms>                     Command deadline. (default: 10000; 45000 for start)
 
         When the server presents a certificate or asks for credentials, `session start`

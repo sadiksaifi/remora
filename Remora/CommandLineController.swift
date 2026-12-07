@@ -5,23 +5,16 @@ import RemoraCore
 /// Maps wire commands from the `remora` helper to app operations.
 @MainActor
 final class CommandLineController {
-    let mainWindow: MainWindowController
     let sessions: SessionTabs
-    let show: () -> Void
     private var server: ControlServer?
     let connectionStore: ConnectionStore
     let credentialStore: CredentialStore
     var screenshotReceipts: [ScreenshotReceipt] = []
 
-    init(
-        mainWindow: MainWindowController, sessions: SessionTabs,
-        connectionStore: ConnectionStore, credentialStore: CredentialStore, show: @escaping () -> Void
-    ) {
+    init(sessions: SessionTabs, connectionStore: ConnectionStore, credentialStore: CredentialStore) {
         self.connectionStore = connectionStore
         self.credentialStore = credentialStore
-        self.mainWindow = mainWindow
         self.sessions = sessions
-        self.show = show
     }
 
     func start() async throws {

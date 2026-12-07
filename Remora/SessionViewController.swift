@@ -9,7 +9,7 @@ import os
 private let sessionLog = Logger(subsystem: "com.peblon.remora", category: "Session")
 
 /// One tab's page. Owns a single-use session per attempt. Closing cancels both the stream and any sheet.
-/// Sheets attach to the main window only while the tab shows; a hidden tab's request waits and marks the tab.
+/// Sheets attach to the window only while the tab shows; a hidden tab's request waits and marks the tab.
 @MainActor
 final class SessionViewController: NSViewController {
     private(set) var connection: Connection

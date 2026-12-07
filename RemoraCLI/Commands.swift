@@ -154,7 +154,7 @@ struct SessionCommand: GroupCommand {
         @MainActor func run() async throws { try await send([:], options: options, effect: .none) }
     }
     struct End: AsyncParsableCommand, WireCommand {
-        static let configuration = CommandConfiguration(abstract: "Disconnect and close the tab.")
+        static let configuration = CommandConfiguration(abstract: "Disconnect and close the tab or window.")
         static let wireName = "session.end"
         @OptionGroup var options: AppOptions
         @Argument(help: id("control-id")) var control: String
