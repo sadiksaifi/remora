@@ -76,9 +76,9 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var eventMonitor: Any?
     /// The tab under a pressed mouse button and where the press began, until the press ends or drags the tab.
     private var pressedTab: (id: UUID, location: NSPoint)?
-    /// The tab being dragged with its session, its place in the strip when the drag began, and its picture while
-    /// it is in the strip.
-    private var draggedTab: (id: UUID, session: SessionViewController, index: Int, image: NSImage)?
+    /// The tab being dragged with its session, its place in the strip and the tab the window showed when the
+    /// drag began, and its picture while it is in the strip.
+    private var draggedTab: (id: UUID, session: SessionViewController, index: Int, shown: UUID?, image: NSImage)?
 
     /// The main window.
     convenience init(connectionStore: ConnectionStore, credentialStore: CredentialStore, sessionTabs: SessionTabs) {
@@ -869,17 +869,18 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let page = pageViewController.view
         let onScreen = toolbarWindow.convertToScreen(tabStrip.convert(frame.insetBy(dx: (frame.width - width) / 2, dy: 0), to: nil))
         item.setDraggingFrame(page.convert(window.convertFromScreen(onScreen), from: nil), contents: image)
-        draggedTab = (id, session, index, image)
+        draggedTab = (id, session, index, selection, image)
         // A tab dropped outside the toolbar stays where it was dropped, in its new window.
         page.beginDraggingSession(with: [item], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = false
     }
 
     /// The toolbar on screen, with the margin a dragged tab may stray into and stay a tab.
     private var tabZone: NSRect {
-        guard let window, let toolbarWindow = tabStrip.window else { return .zero }
-        var toolbar = toolbarWindow.frame
-        // Full screen keeps the toolbar in a window of its own. Otherwise it is the part above the content.
-        if toolbarWindow === window { toolbar = toolbar.divided(atDistance: window.contentLayoutRect.maxY, from: .minYEdge).remainder }
+        guard let window else { return .zero }
+        // Full screen keeps the toolbar in a window of its own. Otherwise it is the part above the content, also
+        // while the strip is hidden because its last tab is the one being dragged.
+        let ownToolbar = toolbarWindow.flatMap { $0 === window ? nil : $0.frame }
+        let toolbar = ownToolbar ?? window.frame.divided(atDistance: window.contentLayoutRect.maxY, from: .minYEdge).remainder
         return toolbar.insetBy(dx: 0, dy: -Self.tearDistance)
     }
 
@@ -891,12 +892,12 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
-        // A full screen window has no desktop around it to put a window on, so there the tab waits for the drop.
         // A session that closed during the drag has nothing left to move.
-        guard let draggedTab, sessionTabs.session(for: draggedTab.id) === draggedTab.session, let window,
-            !window.styleMask.contains(.fullScreen)
-        else { return }
+        guard let draggedTab, sessionTabs.session(for: draggedTab.id) === draggedTab.session, let window else { return }
         let id = draggedTab.id
+        // A full screen window has no desktop around it to put a window on, and a tab that waits to ask for a
+        // password would ask from a window that is still moving. Both keep the picture until the drop.
+        guard !window.styleMask.contains(.fullScreen), !tabs.contains(where: { $0.id == id && $0.needsAttention }) else { return }
         let point = NSEvent.mouseLocation
         let isOverToolbar = tabZone.contains(point)
         if isOverToolbar == sessionTabs.isDetached(id), sessionTabs.canMove(id) {
@@ -931,7 +932,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let point = NSEvent.mouseLocation
         if NSEvent.pressedMouseButtons & 1 != 0 {
             // Escape ends the drag with the button still down, and the tab goes back where it was.
-            if tabs.firstIndex(where: { $0.id == id }) != draggedTab.index { sessionTabs.attach(id, at: draggedTab.index) }
+            sessionTabs.restore(id, at: draggedTab.index, showing: draggedTab.shown)
         } else if tabZone.contains(point) {
             sessionTabs.attach(id, at: dropIndex(of: id, at: point))
         } else {

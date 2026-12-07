@@ -260,6 +260,17 @@ final class SessionTabs {
         onShow?(isDetached(id) ? id : nil)
     }
 
+    /// Undoes a drag: the tab returns to its place in the main window, which shows what it showed before and
+    /// comes forward.
+    func restore(_ id: UUID, at index: Int, showing shown: UUID?) {
+        guard sessions[id] != nil, canMove(id) else { return }
+        arrange {
+            $0.attach(id, at: index)
+            $0.select(shown)
+        }
+        onShow?(nil)
+    }
+
     /// Returns every tab that has a window of its own to the main window, in the order they opened, and brings
     /// the main window forward. It shows `front`, the tab whose window was in front, or else what it showed.
     func mergeAllWindows(showing front: UUID?) {
