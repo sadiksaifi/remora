@@ -30,8 +30,6 @@ struct SessionTabStrip: View {
     static let minimumWidth = selectedTabWidthAmongIcons + iconTabWidth + 2 * trackInset
 
     let tabs: SessionTabs
-    /// The window whose tabs the strip shows.
-    let window: SessionTabs.Window
     let layout: SessionTabStripLayout
     /// True in a narrow window, where the resting tabs leave the width to the shown tab.
     var isCompact = false
@@ -45,8 +43,8 @@ struct SessionTabStrip: View {
     @State private var clipped = ClippedEdges()
 
     var body: some View {
-        let shown = tabs.tabs(in: window)
-        let selection = tabs.selection(in: window)
+        let shown = tabs.stripTabs
+        let selection = tabs.selection
         GeometryReader { proxy in
             let widths = TabWidths(
                 available: proxy.size.width - 2 * Self.trackInset, count: shown.count,
@@ -129,7 +127,7 @@ struct SessionTabStrip: View {
 
     /// The shown and hovered tabs hide the dividers on both sides.
     private func isEmphasized(_ id: UUID) -> Bool {
-        id == tabs.selection(in: window) || id == hovered
+        id == tabs.selection || id == hovered
     }
 
     private struct ClippedEdges: Equatable {

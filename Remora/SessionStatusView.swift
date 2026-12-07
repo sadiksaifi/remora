@@ -105,7 +105,7 @@ struct SessionStatusView: View {
                 }
             }
             HStack(spacing: 12) {
-                Button("Close Tab", action: onClose)
+                Button("Close", action: onClose)
                     .keyboardShortcut(.cancelAction)
                     .focused($closeFocused)
                     .accessibilityIdentifier("sessionClose")

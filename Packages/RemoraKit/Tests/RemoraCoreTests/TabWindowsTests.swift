@@ -5,7 +5,6 @@ import Testing
 private let a = UUID()
 private let b = UUID()
 private let c = UUID()
-private let main = TabWindows.Window.main
 
 private func opened(_ tabs: UUID...) -> TabWindows {
     var windows = TabWindows()
@@ -15,103 +14,106 @@ private func opened(_ tabs: UUID...) -> TabWindows {
 
 @Test func newTabsOpenInTheMainWindowAndItShowsOnlyATabThatIsSelected() {
     var windows = opened(a, b)
-    #expect(windows.tabs(in: main) == [a, b])
-    #expect(windows.selection(in: main) == nil)
+    #expect(windows.tabs == [a, b])
+    #expect(windows.selection == nil)
     windows.select(b)
-    #expect(windows.selection(in: main) == b)
+    #expect(windows.selection == b)
     windows.select(nil)
-    #expect(windows.selection(in: main) == nil)
+    #expect(windows.selection == nil)
 }
 
 @Test func aClosedShownTabGivesWayToItsRightNeighborThenItsLeftThenTheConnectionsList() {
     var windows = opened(a, b, c)
     windows.select(b)
     windows.close(b)
-    #expect(windows.selection(in: main) == c)
+    #expect(windows.selection == c)
     windows.close(c)
-    #expect(windows.selection(in: main) == a)
+    #expect(windows.selection == a)
     windows.close(a)
-    #expect(windows.selection(in: main) == nil)
-    #expect(windows.tabs(in: main).isEmpty)
+    #expect(windows.selection == nil)
+    #expect(windows.tabs.isEmpty)
 }
 
 @Test func closingATabThatIsNotShownKeepsTheShownTab() {
     var windows = opened(a, b)
     windows.select(a)
     windows.close(b)
-    #expect(windows.selection(in: main) == a)
+    #expect(windows.selection == a)
 }
 
-@Test func aTabMovedToAnotherWindowShowsThereAndItsOldWindowShowsItsNeighbor() {
+@Test func aDetachedShownTabLeavesTheStripAndGivesWayToItsNeighbor() {
     var windows = opened(a, b, c)
     windows.select(a)
-    let other = TabWindows.Window()
-    windows.move(a, to: other)
-    #expect(windows.tabs(in: main) == [b, c])
-    #expect(windows.selection(in: main) == b)
-    #expect(windows.tabs(in: other) == [a])
-    #expect(windows.selection(in: other) == a)
-    #expect(windows.window(of: a) == other)
+    windows.detach(a)
+    #expect(windows.tabs == [b, c])
+    #expect(windows.detached == [a])
+    #expect(windows.selection == b)
 }
 
-@Test func movingATabThatIsNotShownKeepsWhatItsOldWindowShows() {
+@Test func detachingATabThatIsNotShownKeepsWhatTheMainWindowShows() {
     var windows = opened(a, b)
     windows.select(a)
-    windows.move(b, to: TabWindows.Window())
-    #expect(windows.selection(in: main) == a)
-}
-
-@Test func aMovedTabTakesTheGivenPlaceAmongTheOtherTabsOfItsWindow() {
-    var windows = opened(a, b, c)
-    windows.move(a, to: main, at: 2)
-    #expect(windows.tabs(in: main) == [b, c, a])
-    windows.move(a, to: main, at: 1)
-    #expect(windows.tabs(in: main) == [b, a, c])
-    let other = TabWindows.Window()
-    windows.move(c, to: other)
-    windows.move(b, to: other, at: 0)
-    #expect(windows.tabs(in: other) == [b, c])
-    windows.move(a, to: other, at: 9)
-    #expect(windows.tabs(in: other) == [b, c, a])
-    #expect(windows.tabs(in: main).isEmpty)
-}
-
-@Test func aWindowWhoseLastTabLeavesShowsNothing() {
-    var windows = opened(a, b)
-    let other = TabWindows.Window()
-    windows.move(a, to: other)
-    windows.move(a, to: main)
-    #expect(windows.selection(in: other) == nil)
-    #expect(windows.tabs(in: other).isEmpty)
-    windows.move(b, to: other)
-    windows.close(b)
-    #expect(windows.selection(in: other) == nil)
-}
-
-@Test func mergingAWindowReturnsItsTabsToTheEndOfTheMainWindowWhichKeepsWhatItShows() {
-    var windows = opened(a, b, c)
-    let other = TabWindows.Window()
-    windows.move(a, to: other)
-    windows.move(b, to: other)
+    windows.detach(b)
+    #expect(windows.selection == a)
     windows.select(nil)
-    windows.merge(other)
-    #expect(windows.tabs(in: main) == [c, a, b])
-    #expect(windows.selection(in: main) == nil)
-    #expect(windows.tabs(in: other).isEmpty)
-    #expect(windows.selection(in: other) == nil)
+    windows.detach(a)
+    #expect(windows.selection == nil)
+    #expect(windows.tabs.isEmpty)
 }
 
-@Test func theNextAndPreviousTabStayInTheirWindowAndWrapAround() {
+@Test func theMainWindowDoesNotShowADetachedTab() {
+    var windows = opened(a, b)
+    windows.detach(a)
+    windows.select(a)
+    #expect(windows.selection == nil)
+    windows.selectAdjacent(forward: true)
+    windows.selectAdjacent(forward: true)
+    #expect(windows.selection == b)
+}
+
+@Test func anAttachedTabReturnsToTheEndOfTheStripAndShows() {
     var windows = opened(a, b, c)
-    let other = TabWindows.Window()
-    windows.move(c, to: other)
+    windows.select(c)
+    windows.detach(a)
+    windows.attach(a)
+    #expect(windows.tabs == [b, c, a])
+    #expect(windows.detached.isEmpty)
+    #expect(windows.selection == a)
+}
+
+@Test func anAttachedTabTakesTheGivenPlaceAmongTheOtherTabs() {
+    var windows = opened(a, b, c)
+    windows.attach(a, at: 2)
+    #expect(windows.tabs == [b, c, a])
+    windows.attach(a, at: 1)
+    #expect(windows.tabs == [b, a, c])
+    windows.detach(c)
+    windows.attach(c, at: 0)
+    #expect(windows.tabs == [c, b, a])
+    windows.attach(c, at: 9)
+    #expect(windows.tabs == [b, a, c])
+}
+
+@Test func aClosedDetachedTabIsGoneAndTheMainWindowKeepsWhatItShows() {
+    var windows = opened(a, b)
     windows.select(b)
-    windows.selectAdjacent(forward: true, in: main)
-    #expect(windows.selection(in: main) == a)
-    windows.selectAdjacent(forward: false, in: main)
-    #expect(windows.selection(in: main) == b)
+    windows.detach(a)
+    windows.close(a)
+    #expect(windows.detached.isEmpty)
+    #expect(windows.tabs == [b])
+    #expect(windows.selection == b)
+    windows.attach(a)
+    #expect(windows.tabs == [b])
+}
+
+@Test func theNextAndPreviousTabWrapAround() {
+    var windows = opened(a, b, c)
+    windows.select(c)
+    windows.selectAdjacent(forward: true)
+    #expect(windows.selection == a)
+    windows.selectAdjacent(forward: false)
+    #expect(windows.selection == c)
     windows.select(nil)
-    windows.selectAdjacent(forward: false, in: main)
-    #expect(windows.selection(in: main) == b)
-    #expect(windows.selection(in: other) == c)
+    windows.selectAdjacent(forward: false)
+    #expect(windows.selection == c)
 }

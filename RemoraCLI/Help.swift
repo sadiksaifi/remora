@@ -151,7 +151,7 @@ enum Help {
 
         Subcommands:
           start    Connect and wait for the first picture, or reuse the open session.
-          show     Select the session's tab and bring Remora to the front.
+          show     Show the session's tab or window and bring Remora to the front.
           status   Get the session's state, challenge, displays, frame, input features, and control.
           wait     Wait for a session event.
           list     List open sessions.

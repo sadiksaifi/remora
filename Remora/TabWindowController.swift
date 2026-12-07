@@ -2,13 +2,13 @@ import AppKit
 import RemoraCore
 import SwiftUI
 
-/// A window of session tabs. The main window shows the connections list or one session, and each session is a
-/// tab in the toolbar. A tab that leaves it gets a window that shows only its tabs' sessions. Closing that
-/// window returns its tabs to the main window.
-/// Native window tabbing is off, so window managers see one window for the tabs that share one.
-/// The toolbar leads with the tabs and, in the main window, the button that shows the connections list. Its
-/// trailing end holds the shown page's controls: search on the connections list, agent control and capture on
-/// a session, then More.
+/// A window that shows sessions. The main window shows the connections list or one session, and each of its
+/// sessions is a tab in the toolbar. A tab that leaves it gets a window that shows only that session, with the
+/// connection's name for a title and no tabs. Closing that window closes the session.
+/// Native window tabbing is off, so window managers see one window for the tabs of the main window.
+/// The main window's toolbar leads with the button that shows the connections list and the tabs. The trailing
+/// end of every toolbar holds the shown page's controls: search on the connections list, agent control and
+/// capture on a session, then More.
 @MainActor
 final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, NSSearchFieldDelegate,
     NSMenuItemValidation, NSMenuDelegate, NSDraggingSource, NSDraggingDestination
@@ -35,9 +35,9 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private static let dragDistance: CGFloat = 4
 
     private let sessionTabs: SessionTabs
-    /// The window whose tabs this window shows.
-    let tabWindow: SessionTabs.Window
-    /// Nil in a window other than the main one.
+    /// The tab this window belongs to, or nil in the main window.
+    private let detachedTab: UUID?
+    /// Nil in a tab's own window.
     private let connectionsViewController: ConnectionsViewController?
     /// Holds the shown page: the connections list or one session tab.
     private let pageViewController = NSViewController()
@@ -60,8 +60,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     /// The control state the toolbar last showed, which tells an agent's change from a change of tab.
     private var shownControl: (tab: UUID, state: SessionControl.State, agent: String)?
     private var shownCapture: CaptureControls?
-    /// Window > a separator and tab 1 through 9 of the frontmost window's tabs, hidden past the last tab.
-    /// Every window shares them, and they reach the frontmost one through the responder chain.
+    /// Window > a separator and tab 1 through 9 of the main window, hidden past the last tab and while a tab's
+    /// own window is in front.
     static let tabMenuItems: [NSMenuItem] =
         [.separator()]
         + (1...9).map { number in
@@ -74,28 +74,27 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var eventMonitor: Any?
     /// The tab under a pressed mouse button and where the press began, until the press ends or drags the tab.
     private var pressedTab: (id: UUID, location: NSPoint)?
-    /// Called with a tab to move to a new window, and the screen point it was dropped at or nil for a menu command.
-    var onMoveToNewWindow: ((UUID, NSPoint?) -> Void)?
-    /// Called when a window other than the main one closes, before it lets go of its tabs.
-    var onClose: (() -> Void)?
+    /// In a tab's own window: whether the main window can take the tab back now.
+    var canReturnToTabs: () -> Bool = { true }
 
     /// The main window.
     convenience init(connectionStore: ConnectionStore, credentialStore: CredentialStore, sessionTabs: SessionTabs) {
         let connections = ConnectionsViewController(connectionStore: connectionStore, credentialStore: credentialStore, sessionTabs: sessionTabs)
-        self.init(sessionTabs: sessionTabs, tabWindow: .main, connectionsViewController: connections)
+        self.init(sessionTabs: sessionTabs, detachedTab: nil, connectionsViewController: connections)
     }
 
-    /// A window for tabs that leave the main window. It closes when its last tab leaves.
-    convenience init(sessionTabs: SessionTabs, tabWindow: SessionTabs.Window) {
-        self.init(sessionTabs: sessionTabs, tabWindow: tabWindow, connectionsViewController: nil)
+    /// A tab's own window.
+    convenience init(sessionTabs: SessionTabs, tab: UUID) {
+        self.init(sessionTabs: sessionTabs, detachedTab: tab, connectionsViewController: nil)
+        showPage(tab)
     }
 
-    private init(sessionTabs: SessionTabs, tabWindow: SessionTabs.Window, connectionsViewController: ConnectionsViewController?) {
+    private init(sessionTabs: SessionTabs, detachedTab: UUID?, connectionsViewController: ConnectionsViewController?) {
         self.sessionTabs = sessionTabs
-        self.tabWindow = tabWindow
+        self.detachedTab = detachedTab
         self.connectionsViewController = connectionsViewController
         currentPage = connectionsViewController
-        tabStrip = NSHostingView(rootView: SessionTabStrip(tabs: sessionTabs, window: tabWindow, layout: tabStripLayout))
+        tabStrip = NSHostingView(rootView: SessionTabStrip(tabs: sessionTabs, layout: tabStripLayout))
         tabStripWidth = tabStrip.widthAnchor.constraint(
             lessThanOrEqualToConstant: SessionTabStrip.idealTabWidth
         )
@@ -112,7 +111,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         )
         window.title = "Connections"
         window.isReleasedWhenClosed = false
-        // Sessions are tabs inside a window. Native tabs are separate windows, so window
+        // Sessions are tabs inside the main window. Native tabs are separate windows, so window
         // managers such as AeroSpace, yabai and Rectangle would see one window per session.
         window.tabbingMode = .disallowed
         window.collectionBehavior.insert(.fullScreenPrimary)
@@ -121,7 +120,6 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         super.init(window: window)
         shouldCascadeWindows = false
         window.delegate = self
-        window.registerForDraggedTypes([Self.tabType])
         if let connectionsViewController {
             pageViewController.addChild(connectionsViewController)
             embed(connectionsViewController.view)
@@ -129,7 +127,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
         configureToolbarItems()
         // Toolbars with one identifier share their items.
-        let toolbar = NSToolbar(identifier: connectionsViewController == nil ? "Tabs" : "Main")
+        let toolbar = NSToolbar(identifier: detachedTab == nil ? "Main" : "Session")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
@@ -144,12 +142,12 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             window.center()
             window.setFrameAutosaveName("Connections")
             window.initialFirstResponder = connectionsViewController.initialFirstResponder
-        }
-
-        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) {
-            [weak self] event in
-            let consumed = MainActor.assumeIsolated { self?.consume(event) ?? false }
-            return consumed ? nil : event
+            window.registerForDraggedTypes([Self.tabType])
+            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown, .leftMouseDragged, .leftMouseUp]) {
+                [weak self] event in
+                let consumed = MainActor.assumeIsolated { self?.consume(event) ?? false }
+                return consumed ? nil : event
+            }
         }
         // A hand-over in progress is not part of a tab's state, so the agent button follows the session itself.
         NotificationCenter.default.addObserver(
@@ -165,10 +163,12 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         fatalError("Use init(connectionStore:credentialStore:sessionTabs:)")
     }
 
-    private var tabs: [SessionTabs.Tab] { sessionTabs.tabs(in: tabWindow) }
+    /// The tabs of this window's strip. A tab's own window has none.
+    private var tabs: [SessionTabs.Tab] { detachedTab == nil ? sessionTabs.stripTabs : [] }
     /// The shown tab, or nil while the connections list shows.
-    private var selection: UUID? { sessionTabs.selection(in: tabWindow) }
-    private var selectedSession: SessionViewController? { sessionTabs.selectedSession(in: tabWindow) }
+    private var selection: UUID? { detachedTab ?? sessionTabs.selection }
+    private var shownTab: SessionTabs.Tab? { sessionTabs.tabs.first { $0.id == selection } }
+    private var selectedSession: SessionViewController? { selection.flatMap { sessionTabs.session(for: $0) } }
 
     isolated deinit {
         if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
@@ -197,7 +197,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         return false
     }
 
-    /// The tab of this window's strip under a mouse event.
+    /// The tab of the strip under a mouse event.
     private func tab(at event: NSEvent) -> UUID? {
         guard event.window != nil, event.window === tabStrip.window, !tabStrip.isHiddenOrHasHiddenAncestor else { return nil }
         let point = tabStrip.convert(event.locationInWindow, from: nil)
@@ -220,7 +220,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         // An open More menu was built for the page that is leaving.
         moreToolbarItem.menu.cancelTrackingWithoutAnimation()
         resetSearch()
-        // A tab that moved to another window took its view along.
+        // A tab that moved to or from its own window took its view along.
         if let view = currentPage?.view, view.superview === pageViewController.view { view.removeFromSuperview() }
         currentPage = page
         if let page {
@@ -240,7 +240,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     /// Tab changes wait while a sheet is open, so a sheet never belongs to a hidden tab.
-    private var canChangeTabs: Bool {
+    var canChangeTabs: Bool {
         window?.attachedSheet == nil
     }
 
@@ -256,7 +256,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     private func observeTabs() {
         withObservationTracking {
-            _ = tabs
+            _ = (tabs, shownTab)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 self?.updateChrome()
@@ -303,8 +303,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         updateAgentControl()
         reportToolbarReveal()
         window.titleVisibility = tabs.isEmpty && !searchTakesToolbar ? .visible : .hidden
-        let shown = tabs.first { $0.id == selection }
-        window.title = shown.map { tab in tab.display.map { "\(tab.title) – \($0)" } ?? tab.title } ?? "Connections"
+        window.title = shownTab.map { tab in tab.display.map { "\(tab.title) – \($0)" } ?? tab.title } ?? "Connections"
         if window.isMainWindow { updateTabMenuItems() }
         // In a compact toolbar the tabs beside the shown one keep only their icon.
         let restingAsIcons = isCompact && session != nil
@@ -313,7 +312,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         updateCaptureControls()
     }
 
-    /// The Window menu lists the tabs of the window its commands act on.
+    /// The Window menu lists the main window's tabs while its commands act on them.
     private func updateTabMenuItems() {
         let tabs = self.tabs
         for item in Self.tabMenuItems {
@@ -430,28 +429,33 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     @objc func showPreviousTab(_ sender: Any?) {
         guard canChangeTabs else { return }
-        sessionTabs.selectAdjacent(forward: false, in: tabWindow)
+        sessionTabs.selectAdjacent(forward: false)
     }
 
     @objc func showNextTab(_ sender: Any?) {
         guard canChangeTabs else { return }
-        sessionTabs.selectAdjacent(forward: true, in: tabWindow)
+        sessionTabs.selectAdjacent(forward: true)
     }
 
     @objc func showTab(_ sender: NSMenuItem) {
         guard canChangeTabs else { return }
-        sessionTabs.select(index: sender.tag, in: tabWindow)
+        sessionTabs.select(index: sender.tag)
     }
 
     /// Gives the shown tab, or the tab whose menu the item is in, a window of its own.
     @objc func moveTabToNewWindow(_ sender: Any?) {
         guard let id = (sender as? NSMenuItem)?.representedObject as? UUID ?? selection, canMoveToNewWindow(id) else { return }
-        onMoveToNewWindow?(id, nil)
+        sessionTabs.detach(id)
     }
 
-    /// A window that holds only this tab is already the tab's own.
     private func canMoveToNewWindow(_ id: UUID) -> Bool {
-        canChangeTabs && tabs.contains { $0.id == id } && (connectionsViewController != nil || tabs.count > 1)
+        canChangeTabs && tabs.contains { $0.id == id }
+    }
+
+    /// Returns this window's session to the main window's tabs.
+    @objc func moveWindowToTab(_ sender: Any?) {
+        guard let detachedTab, canChangeTabs, canReturnToTabs() else { return }
+        sessionTabs.attach(detachedTab)
     }
 
     @objc func closeTab(_ sender: Any?) {
@@ -500,7 +504,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     /// True while the shown session's desktop receives the keys. The session reports each change, which
     /// covers a window that is no longer the key window and an agent that holds the input.
     private var hasKeyboard: Bool {
-        tabs.first { $0.id == selection }?.isKeyboardCaptured == true
+        shownTab?.isKeyboardCaptured == true
     }
 
     /// Gives the shown session's desktop the keyboard, or takes it back.
@@ -634,9 +638,13 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
                 ? .on : .off
             return tabs.indices.contains(menuItem.tag) && canChangeTabs
         case #selector(closeTab(_:)):
+            // The Session menu's item names what closes: the shown tab, or a tab's own window.
+            if menuItem.representedObject == nil { menuItem.title = detachedTab == nil ? "Close Tab" : "Close Window" }
             return session != nil && canChangeTabs
         case #selector(moveTabToNewWindow(_:)):
             return ((menuItem.representedObject as? UUID) ?? selection).map(canMoveToNewWindow) ?? false
+        case #selector(moveWindowToTab(_:)):
+            return detachedTab != nil && canChangeTabs && canReturnToTabs()
         case #selector(toggleKeyboardCapture(_:)):
             menuItem.state = hasKeyboard ? .on : .off
             return session?.isConnected == true
@@ -752,7 +760,9 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         }
         guard let session = selectedSession else {
             let connections = [
-                NSMenuItem(title: "Connect", action: #selector(ConnectionsViewController.connect(_:)), keyEquivalent: "o"),
+                NSMenuItem(title: "Open", action: #selector(ConnectionsViewController.connect(_:)), keyEquivalent: "o"),
+                NSMenuItem(title: "Open in New Tab", action: #selector(ConnectionsViewController.openInNewTab(_:)), keyEquivalent: ""),
+                NSMenuItem(title: "Open in New Window", action: #selector(ConnectionsViewController.openInNewWindow(_:)), keyEquivalent: ""),
                 NSMenuItem(title: "Edit Connection…", action: #selector(ConnectionsViewController.editConnection(_:)), keyEquivalent: ""),
                 NSMenuItem(title: "Duplicate", action: #selector(ConnectionsViewController.duplicateConnection(_:)), keyEquivalent: "d"),
                 NSMenuItem(
@@ -763,9 +773,14 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
             add([connections], to: menu)
             return
         }
-        let close = NSMenuItem(title: "Close Tab", action: #selector(closeTab(_:)), keyEquivalent: "w")
+        let close = NSMenuItem(title: detachedTab == nil ? "Close Tab" : "Close Window", action: #selector(closeTab(_:)), keyEquivalent: "w")
         close.keyEquivalentModifierMask = [.control, .option, .command]
-        var ending = [close]
+        var ending = [
+            detachedTab == nil
+                ? NSMenuItem(title: "Move Tab to New Window", action: #selector(moveTabToNewWindow(_:)), keyEquivalent: "")
+                : NSMenuItem(title: "Move Window to Tab", action: #selector(moveWindowToTab(_:)), keyEquivalent: ""),
+            close,
+        ]
         if session.canDisconnect {
             ending.insert(NSMenuItem(title: "Disconnect", action: #selector(disconnectSession(_:)), keyEquivalent: ""), at: 0)
         }
@@ -837,7 +852,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     // MARK: Dragging tabs
 
-    /// Drags a tab out of the strip. Dropped on a window's toolbar it joins that window's tabs, and dropped
+    /// Drags a tab out of the strip. Dropped on the toolbar it takes the place it was dropped at, and dropped
     /// anywhere else it gets a window of its own.
     private func beginDrag(of id: UUID, with event: NSEvent) {
         guard let tab = tabs.first(where: { $0.id == id }), let frame = tabStripLayout.frame(of: id) else { return }
@@ -855,7 +870,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let page = pageViewController.view
         let onScreen = toolbarWindow.convertToScreen(tabStrip.convert(frame.insetBy(dx: (frame.width - width) / 2, dy: 0), to: nil))
         item.setDraggingFrame(page.convert(window.convertFromScreen(onScreen), from: nil), contents: image)
-        // A tab dropped outside every toolbar stays where it was dropped, in its new window.
+        // A tab dropped outside the toolbar stays where it was dropped, in its new window.
         page.beginDraggingSession(with: [item], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = false
     }
 
@@ -868,30 +883,28 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        // No toolbar took the tab. Escape ends the drag with the button still down, and the tab stays.
+        // The toolbar did not take the tab. Escape ends the drag with the button still down, and the tab stays.
         guard operation == [], NSEvent.pressedMouseButtons & 1 == 0, let id = draggedTab(on: session.draggingPasteboard) else { return }
-        onMoveToNewWindow?(id, NSEvent.mouseLocation)
+        sessionTabs.detach(id, at: NSEvent.mouseLocation)
     }
 
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
     func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
 
-    /// The toolbar takes a dragged tab. The window's content does not, so a tab dropped over a window's
-    /// remote screen still gets its own window.
+    /// The toolbar takes a dragged tab. The window's content does not, so a tab dropped over the remote screen
+    /// gets its own window.
     private func dropOperation(_ sender: any NSDraggingInfo) -> NSDragOperation {
         guard let window, canChangeTabs, sender.draggingLocation.y > window.contentLayoutRect.maxY else { return [] }
         return .move
     }
 
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard dropOperation(sender) == .move, let id = draggedTab(on: sender.draggingPasteboard), sessionTabs.window(of: id) != nil else {
-            return false
-        }
-        sessionTabs.move(id, to: tabWindow, at: dropIndex(of: id, at: sender.draggingLocation))
+        guard dropOperation(sender) == .move, let id = draggedTab(on: sender.draggingPasteboard) else { return false }
+        sessionTabs.attach(id, at: dropIndex(of: id, at: sender.draggingLocation))
         return true
     }
 
-    /// The place a dropped tab takes among the window's other tabs: before the first one whose middle is past
+    /// The place a dropped tab takes among the other tabs: before the first one whose middle is past
     /// the pointer, or nil for the place after the last.
     private func dropIndex(of id: UUID, at location: NSPoint) -> Int? {
         guard tabStrip.window === window, !tabStrip.isHiddenOrHasHiddenAncestor else { return nil }
@@ -956,14 +969,18 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         for item in Self.tabMenuItems { item.isHidden = true }
     }
 
-    /// A window other than the main one closes for good. Its tabs return to the main window.
+    /// Closing a tab's own window closes the tab, which closes the window.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard let detachedTab else { return true }
+        close(detachedTab)
+        return false
+    }
+
+    /// A tab's own window closes for good, and lets go of a session that returned to the main window.
     func windowWillClose(_ notification: Notification) {
-        guard connectionsViewController == nil else { return }
-        onClose?()
+        guard detachedTab != nil else { return }
         showPage(nil)
         for page in pageViewController.children { page.removeFromParent() }
-        if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
-        eventMonitor = nil
     }
 
     /// The toolbar hides in full screen and slides in when the pointer reaches the top of the screen.
@@ -1009,7 +1026,6 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private func configureToolbarItems() {
         tabStrip.rootView = SessionTabStrip(
             tabs: sessionTabs,
-            window: tabWindow,
             layout: tabStripLayout,
             onSelect: { [weak self] id in self?.select(id) },
             onClose: { [weak self] id in self?.close(id) },
@@ -1086,8 +1102,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        connectionsViewController == nil
-            ? [Self.tabsItem, .flexibleSpace, Self.agentItem, Self.captureItem, Self.moreItem]
+        detachedTab != nil
+            ? [.flexibleSpace, Self.agentItem, Self.captureItem, Self.moreItem]
             : [
                 Self.connectionsItem, Self.tabsItem, .flexibleSpace,
                 Self.agentItem, Self.captureItem, Self.searchItem, Self.moreItem,

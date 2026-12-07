@@ -47,6 +47,7 @@ extension SettingKey {
     func reset(in preferences: inout RemoraPreferences) {
         switch self {
         case .captureSystemShortcuts: preferences.captureSystemShortcuts = nil
+        case .openInNewWindows: preferences.openInNewWindows = nil
         case .showAgentPointer: preferences.showAgentPointer = nil
         case .showPointerInRecordings: preferences.showPointerInRecordings = nil
         case .showKeyPresses: preferences.showKeyPresses = nil
@@ -60,6 +61,7 @@ extension AppSettings {
     static func value(_ key: SettingKey) -> ControlValue {
         switch key {
         case .captureSystemShortcuts: .bool(captureSystemShortcuts)
+        case .openInNewWindows: .bool(openInNewWindows)
         case .showAgentPointer: .bool(showAgentPointer)
         case .showPointerInRecordings: .bool(showPointerInRecordings)
         case .showKeyPresses: .bool(showKeyPresses)
@@ -83,6 +85,7 @@ extension AppSettings {
             try update {
                 switch key {
                 case .captureSystemShortcuts: $0.captureSystemShortcuts = enabled
+                case .openInNewWindows: $0.openInNewWindows = enabled
                 case .showAgentPointer: $0.showAgentPointer = enabled
                 case .showPointerInRecordings: $0.showPointerInRecordings = enabled
                 case .showKeyPresses: $0.showKeyPresses = enabled
