@@ -123,18 +123,22 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
 
     /// Opens each target in a tab of the main window. A target that has a window returns to the tabs.
     @objc func openInNewTab(_ sender: Any?) {
-        open(connectTargets(for: sender), in: .tab)
+        open(connectTargets(for: sender, in: .tab), in: .tab)
     }
 
     /// Opens each target in a window of its own. A target that has a tab gets a window for it.
     @objc func openInNewWindow(_ sender: Any?) {
-        open(connectTargets(for: sender), in: .window)
+        open(connectTargets(for: sender, in: .window), in: .window)
     }
 
-    /// From the context menu, connecting applies only to rows without a live session.
-    private func connectTargets(for sender: Any?) -> [Connection] {
+    /// From the context menu, opening applies to rows without a live session. A placement also applies to a
+    /// live session that is in the other place.
+    private func connectTargets(for sender: Any?, in placement: SessionTabs.Placement? = nil) -> [Connection] {
         let targets = targetRows(for: sender).map { rows[$0] }
-        return isContextMenuItem(sender) ? targets.filter { !hasLiveSession($0) } : targets
+        guard isContextMenuItem(sender) else { return targets }
+        return targets.filter { target in
+            !hasLiveSession(target) || placement.map { ($0 == .window) != sessionTabs.isDetached(target.id) } ?? false
+        }
     }
 
     @objc func showSessionTab(_ sender: Any?) {
@@ -207,10 +211,12 @@ final class ConnectionsViewController: NSViewController, NSTableViewDataSource, 
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
-        case #selector(connect(_:)), #selector(openInNewTab(_:)), #selector(openInNewWindow(_:)):
-            isContextMenuItem(menuItem)
-                ? targetRows(for: menuItem).contains { !hasLiveSession(rows[$0]) }
-                : !targetRows(for: menuItem).isEmpty
+        case #selector(connect(_:)):
+            !connectTargets(for: menuItem).isEmpty
+        case #selector(openInNewTab(_:)):
+            !connectTargets(for: menuItem, in: .tab).isEmpty
+        case #selector(openInNewWindow(_:)):
+            !connectTargets(for: menuItem, in: .window).isEmpty
         case #selector(showSessionTab(_:)):
             targetRows(for: menuItem).contains { hasSessionTab(rows[$0]) }
         case #selector(disconnect(_:)):
