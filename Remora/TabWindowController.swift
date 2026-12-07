@@ -86,9 +86,11 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         self.init(sessionTabs: sessionTabs, detachedTab: nil, connectionsViewController: connections)
     }
 
-    /// A tab's own window.
-    convenience init(sessionTabs: SessionTabs, tab: UUID) {
+    /// A tab's own window. It has its content size before the session moves in, so a session that fits its
+    /// window asks the remote computer for one size and not two.
+    convenience init(sessionTabs: SessionTabs, tab: UUID, contentSize: NSSize?) {
         self.init(sessionTabs: sessionTabs, detachedTab: tab, connectionsViewController: nil)
+        if let contentSize { window?.setContentSize(contentSize) }
         showPage(tab)
     }
 
@@ -342,7 +344,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     /// Tells the shown session whether the revealed toolbar covers the top of the remote screen.
     private func reportToolbarReveal() {
-        selectedSession?.toolbarRevealed(toolbarWindow !== window && toolbarWindow?.occlusionState.contains(.visible) == true)
+        // A closing window no longer holds its session, which may show in another window by now.
+        (currentPage as? SessionViewController)?.toolbarRevealed(toolbarWindow !== window && toolbarWindow?.occlusionState.contains(.visible) == true)
     }
 
     // MARK: Agent control

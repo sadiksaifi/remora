@@ -278,11 +278,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// room, so it never covers that window exactly.
     private func openWindow(for id: UUID, at point: NSPoint?) {
         guard let sessionTabs else { return }
-        let controller = TabWindowController(sessionTabs: sessionTabs, tab: id)
+        let main = mainWindowController?.window
+        let size = main.flatMap { $0.styleMask.contains(.fullScreen) ? nil : $0.contentLayoutRect.size }
+        let controller = TabWindowController(sessionTabs: sessionTabs, tab: id, contentSize: size)
         guard let window = controller.window else { return }
         detachedWindowControllers[id] = controller
-        let main = mainWindowController?.window
-        if let main, !main.styleMask.contains(.fullScreen) { window.setContentSize(main.contentLayoutRect.size) }
         let step = window.frame.height - window.contentLayoutRect.height
         let neighbor = [newestDetachedWindow, main].compactMap(\.self).first { $0.isVisible && !$0.styleMask.contains(.fullScreen) }
         if let point {
