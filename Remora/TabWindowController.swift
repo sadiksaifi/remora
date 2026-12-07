@@ -33,6 +33,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private static let tabType = NSPasteboard.PasteboardType("com.peblon.remora.tab")
     /// How far the pointer moves with a tab pressed before the tab drags.
     private static let dragDistance: CGFloat = 4
+    /// How far past the toolbar the pointer goes before a dragged tab becomes a window.
+    private static let tearDistance: CGFloat = 12
 
     private let sessionTabs: SessionTabs
     /// The tab this window belongs to, or nil in the main window.
@@ -74,6 +76,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     private var eventMonitor: Any?
     /// The tab under a pressed mouse button and where the press began, until the press ends or drags the tab.
     private var pressedTab: (id: UUID, location: NSPoint)?
+    /// The tab being dragged, its place in the strip when the drag began, and its picture while it is in the strip.
+    private var draggedTab: (id: UUID, index: Int, image: NSImage)?
 
     /// The main window.
     convenience init(connectionStore: ConnectionStore, credentialStore: CredentialStore, sessionTabs: SessionTabs) {
@@ -837,10 +841,12 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
 
     // MARK: Dragging tabs
 
-    /// Drags a tab out of the strip. Dropped on the toolbar it takes the place it was dropped at, and dropped
-    /// anywhere else it gets a window of its own.
+    /// Drags a tab. Over the toolbar it is a picture of the tab, and dropped there it takes the place it was
+    /// dropped at. Once it leaves the toolbar it is a window of its own that follows the pointer, and becomes a
+    /// tab again if it comes back.
     private func beginDrag(of id: UUID, with event: NSEvent) {
-        guard let tab = tabs.first(where: { $0.id == id }), let frame = tabStripLayout.frame(of: id) else { return }
+        guard let index = tabs.firstIndex(where: { $0.id == id }), let frame = tabStripLayout.frame(of: id) else { return }
+        let tab = tabs[index]
         let pasteboardItem = NSPasteboardItem()
         pasteboardItem.setString(id.uuidString, forType: Self.tabType)
         let item = NSDraggingItem(pasteboardWriter: pasteboardItem)
@@ -855,11 +861,53 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         let page = pageViewController.view
         let onScreen = toolbarWindow.convertToScreen(tabStrip.convert(frame.insetBy(dx: (frame.width - width) / 2, dy: 0), to: nil))
         item.setDraggingFrame(page.convert(window.convertFromScreen(onScreen), from: nil), contents: image)
+        draggedTab = (id, index, image)
         // A tab dropped outside the toolbar stays where it was dropped, in its new window.
         page.beginDraggingSession(with: [item], event: event, source: self).animatesToStartingPositionsOnCancelOrFail = false
     }
 
-    private func draggedTab(on pasteboard: NSPasteboard) -> UUID? {
+    /// The toolbar on screen, with the margin a dragged tab may stray into and stay a tab.
+    private var tabZone: NSRect {
+        guard let window, let toolbarWindow = tabStrip.window else { return .zero }
+        var toolbar = toolbarWindow.frame
+        // Full screen keeps the toolbar in a window of its own. Otherwise it is the part above the content.
+        if toolbarWindow === window { toolbar = toolbar.divided(atDistance: window.contentLayoutRect.maxY, from: .minYEdge).remainder }
+        return toolbar.insetBy(dx: 0, dy: -Self.tearDistance)
+    }
+
+    /// Shows or hides the dragged tab's picture. A tab that is a window needs none.
+    private func setDragImage(_ image: NSImage?, in session: NSDraggingSession) {
+        session.enumerateDraggingItems(options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]) { item, _, _ in
+            item.setDraggingFrame(item.draggingFrame, contents: image)
+        }
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        // A full screen window has no desktop around it to put a window on, so there the tab waits for the drop.
+        guard let draggedTab, let window, !window.styleMask.contains(.fullScreen) else { return }
+        let id = draggedTab.id
+        let point = NSEvent.mouseLocation
+        if !tabZone.contains(point) {
+            if !sessionTabs.isDetached(id) {
+                sessionTabs.detach(id, at: point)
+                setDragImage(nil, in: session)
+            }
+            let ownWindow = NSApplication.shared.windows.lazy.compactMap { $0.delegate as? TabWindowController }.first { $0.detachedTab == id }
+            ownWindow?.moveTitle(to: point)
+        } else if sessionTabs.isDetached(id), canChangeTabs {
+            sessionTabs.attach(id, at: dropIndex(of: id, at: window.convertPoint(fromScreen: point)))
+            setDragImage(draggedTab.image, in: session)
+        }
+    }
+
+    /// Moves the window so that its title is under a screen point: past the window buttons and halfway down
+    /// the toolbar.
+    func moveTitle(to point: NSPoint) {
+        guard let window else { return }
+        window.setFrameTopLeftPoint(NSPoint(x: point.x - 150, y: point.y + (window.frame.height - window.contentLayoutRect.height) / 2))
+    }
+
+    private func tab(on pasteboard: NSPasteboard) -> UUID? {
         pasteboard.string(forType: Self.tabType).flatMap(UUID.init(uuidString:))
     }
 
@@ -868,9 +916,17 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        // The toolbar did not take the tab. Escape ends the drag with the button still down, and the tab stays.
-        guard operation == [], NSEvent.pressedMouseButtons & 1 == 0, let id = draggedTab(on: session.draggingPasteboard) else { return }
-        sessionTabs.detach(id, at: NSEvent.mouseLocation)
+        guard let draggedTab else { return }
+        self.draggedTab = nil
+        // The toolbar took the tab.
+        guard operation == [] else { return }
+        if NSEvent.pressedMouseButtons & 1 != 0 {
+            // Escape ends the drag with the button still down, and the tab goes back where it was.
+            if sessionTabs.isDetached(draggedTab.id) { sessionTabs.attach(draggedTab.id, at: draggedTab.index) }
+        } else {
+            // A tab that is a window already stays where it is.
+            sessionTabs.detach(draggedTab.id, at: NSEvent.mouseLocation)
+        }
     }
 
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation { dropOperation(sender) }
@@ -884,7 +940,7 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     }
 
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard dropOperation(sender) == .move, let id = draggedTab(on: sender.draggingPasteboard) else { return false }
+        guard dropOperation(sender) == .move, let id = tab(on: sender.draggingPasteboard) else { return false }
         sessionTabs.attach(id, at: dropIndex(of: id, at: sender.draggingLocation))
         return true
     }

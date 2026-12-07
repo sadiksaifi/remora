@@ -282,7 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let step = window.frame.height - window.contentLayoutRect.height
         let neighbor = [newestDetachedWindow, main].compactMap(\.self).first { $0.isVisible && !$0.styleMask.contains(.fullScreen) }
         if let point {
-            window.setFrameTopLeftPoint(NSPoint(x: point.x - 150, y: point.y + step / 2))
+            controller.moveTitle(to: point)
         } else if let neighbor {
             var topLeft = NSPoint(x: neighbor.frame.minX + step, y: neighbor.frame.maxY - step)
             let frame = NSRect(x: topLeft.x, y: topLeft.y - window.frame.height, width: window.frame.width, height: window.frame.height)
