@@ -211,6 +211,9 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
     // MARK: Pages
 
     private func embed(_ view: NSView) {
+        // A session's view leaves its old window before it takes this window's size, so it measures the size
+        // against this window's screen.
+        view.removeFromSuperview()
         view.frame = pageViewController.view.bounds
         view.autoresizingMask = [.width, .height]
         pageViewController.view.addSubview(view)
@@ -861,7 +864,8 @@ final class TabWindowController: NSWindowController, NSWindowDelegate, NSToolbar
         // A tab that shows only its icon drags with its title.
         let width = max(frame.width, SessionTabStrip.selectedMinimumTabWidth)
         let image = SessionTabStrip.dragImage(
-            of: tab, size: CGSize(width: width, height: frame.height), scale: tabStrip.window?.backingScaleFactor ?? 2,
+            of: tab, isRecording: session.capture.recordingState.isWriting, size: CGSize(width: width, height: frame.height),
+            scale: tabStrip.window?.backingScaleFactor ?? 2,
             isDark: tabStrip.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua)
         // The drag begins in the page and not in the strip: full screen keeps the toolbar in a window of its
         // own, which hides when the pointer leaves it and would end the drag.

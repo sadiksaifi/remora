@@ -142,9 +142,9 @@ struct SessionTabStrip: View {
 
 extension SessionTabStrip {
     /// A tab as it looks while it is dragged: its icon and title on a plain pill, because glass needs a window under it.
-    static func dragImage(of tab: SessionTabs.Tab, size: CGSize, scale: CGFloat, isDark: Bool) -> NSImage {
+    static func dragImage(of tab: SessionTabs.Tab, isRecording: Bool, size: CGSize, scale: CGFloat, isDark: Bool) -> NSImage {
         let pill = HStack(spacing: 6) {
-            SessionIndicatorIcon(indicator: tab.indicator(recording: nil))
+            SessionIndicatorIcon(indicator: tab.indicator(recording: isRecording ? .recording : nil))
             Text(tab.title).lineLimit(1)
         }
         .font(.system(size: NSFont.systemFontSize))
