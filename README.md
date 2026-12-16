@@ -31,20 +31,15 @@ Download the DMG from the [latest release](https://github.com/sadiksaifi/remora/
 
 > Remora supports only Apple silicon Macs with macOS 26 or later.
 
-## AI agents
+## Let your AI agent drive.
 
-Your AI agents can see, click and type on your remote desktops through the `remora` command-line tool. To set it up, open Settings > Command Line in Remora:
+To set it up, open Settings > Command Line in Remora:
 
-- **Command-line tool**: Install puts `remora` in `~/.local/bin`, and offers PATH setup if your shell does not find it.
-- **Agent skill**: Install links the skill into `~/.claude/skills` for Claude Code, and into `~/.agents/skills` for Codex, OpenCode, Cursor and other agents.
+1. Open Settings and choose Command Line.
+2. Install the command-line tool.
+3. Install the skill for your agent.
 
-Then ask your agent to do something on one of your remote machines.
-
-## Dotfiles
-
-Remora saves preferences in `~/.config/remora/settings.json` and connection profiles in `~/.config/remora/connections.json`. If you set an absolute `XDG_CONFIG_HOME` in the app's launch environment, Remora uses the `remora` directory there. You can edit the files or symlink them into your dotfiles repository. The `$schema` URL in each generated file gives your editor completions for that Remora release. Remora validates both files offline with the schemas bundled in the app.
-
-Remora imports existing profiles and preferences on first launch. Each profile's UUID keeps its saved password linked in Keychain. Connection history stays on the Mac.
+Ask your agent: "Use Remora to do xyz stuff on xyz machine"
 
 ## License
 
