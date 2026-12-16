@@ -27,6 +27,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private var scheduledDeadline: ContinuousClock.Instant?
     /// The menu bar turns light or dark with the wallpaper, and the purple follows it.
     private var appearanceObservation: NSKeyValueObservation?
+    /// The appearance the icon was last drawn for.
+    private var iconAppearance: NSAppearance.Name?
 
     init(
         sessionTabs: SessionTabs,
@@ -45,7 +47,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         super.init()
         observeTabs()
         appearanceObservation = statusItem.button?.observe(\.effectiveAppearance) { [weak self] _, _ in
-            Task { @MainActor [weak self] in self?.updateIcon() }
+            Task { @MainActor [weak self] in self?.appearanceDidChange() }
         }
         updater.onUpdateWaitingChange = { [weak self] in self?.updateIcon() }
         let menu = NSMenu()
@@ -169,6 +171,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     private static let revealDuration: Duration = .milliseconds(250)
+
+    /// Setting the button's image notifies the appearance observer again, even when the appearance stays the same.
+    /// Redrawing only for a new appearance keeps that from becoming a loop that holds a CPU core.
+    private func appearanceDidChange() {
+        let appearance = statusItem.button?.effectiveAppearance.name
+        guard appearance != iconAppearance else { return }
+        iconAppearance = appearance
+        updateIcon()
+    }
 
     private func updateIcon() {
         let icon = Self.barIcon(marked: updater.updateWaiting)
