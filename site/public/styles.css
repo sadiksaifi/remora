@@ -242,7 +242,8 @@ h1 {
 }
 
 /* Each sentence wraps as a whole, so a narrow screen breaks between sentences. */
-.intro span {
+.intro span,
+.fine span {
     display: inline-block;
 }
 
@@ -254,7 +255,7 @@ h1 {
 .fine {
     margin-top: 0.9rem;
     color: var(--text-2);
-    font-size: 0.875rem;
+    font-size: 0.75rem;
 }
 
 .window {
