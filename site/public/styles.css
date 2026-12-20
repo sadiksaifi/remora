@@ -242,7 +242,8 @@ h1 {
 }
 
 /* Each sentence wraps as a whole, so a narrow screen breaks between sentences. */
-.intro span {
+.intro span,
+.fine span {
     display: inline-block;
 }
 
@@ -747,6 +748,11 @@ pre code {
 
     .tile-agents {
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+
+    /* A wide window has no Download button in the bar. */
+    .button-small {
+        display: none;
     }
 }
 
