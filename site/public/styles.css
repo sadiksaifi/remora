@@ -254,7 +254,7 @@ h1 {
 .fine {
     margin-top: 0.9rem;
     color: var(--text-2);
-    font-size: 0.75rem;
+    font-size: 0.875rem;
 }
 
 .window {
@@ -747,6 +747,11 @@ pre code {
 
     .tile-agents {
         grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+
+    /* A wide window has no Download button in the bar. */
+    .button-small {
+        display: none;
     }
 }
 
